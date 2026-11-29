@@ -19,3 +19,30 @@ Messages summarize only that an account-security or sharing setting changed. Sec
 ## Administrator alerts and troubleshooting
 
 Select backup success, backup failure, and account-security changes separately. Backup alerts are generated after each scheduled or manual run. Admin activity alerts cover account administration actions. The test buttons send neutral test messages. A failed test returns a generic message; check the mail server or Telegram bot configuration on the host without copying secrets into logs or support requests.
+
+## In-app alerts and per-type choices
+
+Every account has an alert inbox (`GET /api/v1/me/alerts`, paged newest first, with an unread count). Alerts can be marked read one by one or all at once, and deleted. They are kept for the inbox retention period (default 90 days) and then removed automatically.
+
+Alert types:
+
+| Type | Who receives it | Default |
+| --- | --- | --- |
+| `failed_login_block` | Administrators | In-app, plus the operational email/Telegram recipients |
+| `ip_block_changed` | Other administrators | In-app |
+| `security_settings_changed` | Other administrators | In-app |
+| `new_login_country` | The account | In-app, email and Telegram (when a verified channel exists) |
+| `new_login_ip` | The account | Off (mobile networks change addresses often) |
+| `temporary_access_login` | Administrators | In-app |
+| `account_security` | The account | In-app; email/Telegram follow the "security alerts" switch |
+| `sharing` | The account | In-app; email/Telegram follow the "sharing alerts" switch |
+| `admin_account_change` | Other administrators | In-app |
+| `backup_failure` / `backup_success` | Administrators | Failure in-app; success off in-app |
+
+Administrators set the defaults per type, can turn a type off for everyone, and choose which types also go to the operational recipients (**`PUT /api/v1/admin/alerts`**, recent sign-in required). Backup and account-administration notices keep reaching those recipients through the existing administrator alert switches above, so they are never sent twice. Each user chooses in-app, email and Telegram per type (`PUT /api/v1/me/alerts/preferences`); email and Telegram still need a verified channel. The older "security alerts" and "sharing alerts" switches stay in step with the `account_security` and `sharing` types.
+
+New-location alerts: the server remembers the countries and addresses (IPv6 per /64) each account has signed in from. Sign-ins recorded before the upgrade count as already seen, and an account's first location is recorded silently, so upgrading does not produce a burst of false alerts. Routine Floccus sync requests are not interactive sign-ins and never raise these alerts.
+
+Delivery: alerts are raised after the change that caused them is committed, from the security audit trail or from the feature itself. Email and Telegram copies go through a persistent outbox and are sent in the background; a provider outage never fails a sign-in, a sync or a settings change. Failed sends retry after 1, 4, 16 and 64 minutes, up to the configured attempts (default 5). When a provider is not configured the copy is skipped, not retried. Repeats of the same alert within the cooldown (default 30 minutes) are folded into one inbox entry with a count and send nothing new. Administrators see outbox counts per channel and status without recipients or content.
+
+Content: titles and messages come from fixed templates filled only with validated values (an IP address, a country code, a count, an account number). Names, block notes, reasons, bookmark titles, URLs, tags, shortcut queries and secrets never appear in an alert. Telegram messages are sent as plain text without a parse mode.

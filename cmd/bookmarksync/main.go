@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/atikansari-ghr/BookmarksSync/internal/alerts"
 	"io"
 	"log/slog"
 	"net"
@@ -165,6 +166,17 @@ func serve(ctx context.Context, args []string, stderr io.Writer, getenv func(str
 	}
 	defer db.Close()
 	go func() { _ = notificationService.Run(ctx) }()
+	// In-app alerts and their email/Telegram copies. Delivery runs after the change that
+	// raised an alert is committed; provider outages never fail sign-in or sync.
+	alertService, err := alerts.New(db.SQL(), alerts.Options{Logger: log, Sender: notificationService,
+		ProviderUnavailable: func(err error) bool { return errors.Is(err, notifications.ErrProviderUnavailable) }})
+	if err != nil {
+		return err
+	}
+	alertCtx, stopAlerts := context.WithCancel(context.WithoutCancel(ctx))
+	alertsDone := make(chan struct{})
+	go func() { defer close(alertsDone); alertService.Run(alertCtx) }()
+	defer func() { stopAlerts(); <-alertsDone }() // stops before the database closes
 	backupCtx, cancelBackups := context.WithCancel(ctx)
 	defer cancelBackups()
 	assetMu := &sync.Mutex{}
@@ -176,6 +188,15 @@ func serve(ctx context.Context, args []string, stderr io.Writer, getenv func(str
 				category, title, summary = notifications.AlertBackupFailure, "Backup failed", fmt.Sprintf("A %s backup run failed. Review the System backups page for details.", trigger)
 			}
 			notificationService.QueueAdminAlert(category, title, summary)
+			alertType := alerts.TypeBackupSuccess
+			if runErr != nil {
+				alertType = alerts.TypeBackupFailure
+			}
+			alertTrigger := "scheduled"
+			if trigger == backup.TriggerManual {
+				alertTrigger = "manual"
+			}
+			alertService.Queue(alerts.Event{Type: alertType, Params: alerts.Params{Trigger: alertTrigger}})
 		},
 		Context: backupCtx, Drivers: map[backup.DestinationKind]backup.DestinationDriver{
 			backup.DestinationLocal: backup.FilesystemDriver{}, backup.DestinationNFS: backup.FilesystemDriver{}, backup.DestinationRclone: rclone,
@@ -260,7 +281,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, getenv func(str
 			providers = append(providers, auth.OIDCProvider{ID: p.ID, Name: p.Name, Issuer: p.Issuer, ClientID: p.ClientID, ClientSecret: p.ClientSecret})
 			log.Info("OpenID Connect provider enabled", "provider", p.ID, "callback", cfg.PublicOrigin+"/api/v1/auth/oidc/"+p.ID+"/callback")
 		}
-		authH, err := auth.New(auth.Options{Identity: ids, Factors: ids, PublicOrigin: cfg.PublicOrigin, Logger: log, OnSecurityChange: func(userID int64) { userNotificationService.QueueAlert(userID, "security") },
+		authH, err := auth.New(auth.Options{Identity: ids, Factors: ids, PublicOrigin: cfg.PublicOrigin, Logger: log, OnSecurityChange: func(userID int64) { alertService.Queue(alerts.Event{Type: alerts.TypeAccountSecurity, UserID: userID}) },
 			Logins: protection, OIDC: auth.OIDCOptions{Providers: providers, Store: ids}})
 		if err != nil {
 			_ = ln.Close()
@@ -296,7 +317,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, getenv func(str
 			updateApply = hostUpdater.Start
 			log.Info("host update approvals enabled")
 		}
-		apiH, err := api.New(api.Options{Auth: authH, Identity: ids, Bookmarks: bm, LinkChecks: lc, SiteIcons: siteIcons, Backups: backupAPI{manager: backupManager}, Notifications: notificationService, NotificationUsers: userNotificationService, UpdateCatalog: updateCatalog.List, UpdateApply: updateApply, AssetMu: assetMu, Logger: log, Health: health.New(cfg.DataDir), Readiness: db, SyncErrors: adapter.SyncErrors, AssetDir: filepath.Join(cfg.DataDir, "branding"), Security: protection,
+		apiH, err := api.New(api.Options{Auth: authH, Identity: ids, Bookmarks: bm, LinkChecks: lc, SiteIcons: siteIcons, Backups: backupAPI{manager: backupManager}, Notifications: notificationService, NotificationUsers: userNotificationService, UpdateCatalog: updateCatalog.List, UpdateApply: updateApply, AssetMu: assetMu, Logger: log, Health: health.New(cfg.DataDir), Readiness: db, SyncErrors: adapter.SyncErrors, AssetDir: filepath.Join(cfg.DataDir, "branding"), Security: protection, Alerts: alertService,
 			System: api.SystemInfo{Version: version.Current().Version, Commit: version.Current().Commit, PublicOrigin: cfg.PublicOrigin,
 				PasskeysEnabled: passkeysEnabled, OIDCProviders: configuredOIDCNames(cfg.OIDCProviders),
 				GeoIPAvailable: geoDB.Available(), GeoIPBuildTime: geoBuildTime(geoDB), GeoIPStatus: func() (bool, time.Time) { return geoDB.Available(), geoDB.BuildTime() }, TrustedProxyCount: len(cfg.TrustedProxies)}})

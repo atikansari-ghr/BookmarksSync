@@ -436,3 +436,56 @@ func configuredProviderNames(settings AdminSettings) []string {
 	}
 	return names
 }
+
+// ErrProviderUnavailable reports that the provider for a channel is not configured,
+// so retrying the same message cannot succeed until an administrator configures it.
+var ErrProviderUnavailable = errors.New("notification provider is not configured")
+
+// SendAlert delivers an already rendered alert to one verified personal channel
+// ("email" or "telegram"). Subjects and bodies come from fixed templates in the alerts
+// package; this method only rejects control characters that could break the message.
+func (s *Service) SendAlert(ctx context.Context, channel, destination, subject, body string) error {
+	if strings.ContainsAny(subject, "\r\n\x00") || strings.ContainsAny(body, "\x00") || subject == "" || body == "" {
+		return errors.New("alert message is invalid")
+	}
+	s.mu.RLock()
+	cfg := s.cfg
+	s.mu.RUnlock()
+	switch channel {
+	case "email":
+		if cfg.SMTP.Host == "" || cfg.SMTP.From == "" {
+			return ErrProviderUnavailable
+		}
+		return s.smtpSender(ctx, cfg.SMTP, destination, subject, body)
+	case "telegram":
+		if cfg.Telegram.BotToken == "" {
+			return ErrProviderUnavailable
+		}
+		return s.sendTelegram(ctx, cfg.Telegram.BotToken, destination, subject+"\n"+body)
+	default:
+		return errors.New("notification channel is invalid")
+	}
+}
+
+// SendOperational delivers an alert to the administrator's operational recipient:
+// channel "ops_email" uses the SMTP alert recipient, "ops_telegram" the configured
+// Telegram chat.
+func (s *Service) SendOperational(ctx context.Context, channel, subject, body string) error {
+	s.mu.RLock()
+	cfg := s.cfg
+	s.mu.RUnlock()
+	switch channel {
+	case "ops_email":
+		if cfg.SMTP.Host == "" || cfg.SMTP.From == "" || cfg.SMTP.Recipient == "" {
+			return ErrProviderUnavailable
+		}
+		return s.SendAlert(ctx, "email", cfg.SMTP.Recipient, subject, body)
+	case "ops_telegram":
+		if cfg.Telegram.BotToken == "" || cfg.Telegram.ChatID == "" {
+			return ErrProviderUnavailable
+		}
+		return s.SendAlert(ctx, "telegram", cfg.Telegram.ChatID, subject, body)
+	default:
+		return errors.New("notification channel is invalid")
+	}
+}
