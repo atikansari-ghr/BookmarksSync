@@ -10,11 +10,8 @@ import (
 	"github.com/atikansari-ghr/BookmarksSync/internal/security"
 )
 
-// Audit event codes that raise alerts. EventTemporaryLogin is recorded by the
-// temporary-password sign-in path once account enrollment and this work are merged.
-const (
-	EventTemporaryLogin = "temporary_login_succeeded"
-)
+// EventTemporaryLogin is the audit event for a temporary-password sign-in.
+const EventTemporaryLogin = security.EventTemporaryLogin
 
 const (
 	auditBatch    = 200

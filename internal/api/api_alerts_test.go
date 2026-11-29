@@ -132,3 +132,23 @@ func TestAccountChangesRaiseInAppAlerts(t *testing.T) {
 		t.Fatalf("alice not alerted: %s", body)
 	}
 }
+
+func TestTemporaryPasswordSignInAlertsAdmins(t *testing.T) {
+	e := newTEnv(t)
+	root := e.login(e.root)
+	rec := e.do("POST", "/api/v1/admin/users", map[string]any{"username": "carol", "fullName": "Carol", "method": "temporary"}, root.mods()...)
+	if rec.Code != 201 {
+		t.Fatalf("create: %d %s", rec.Code, rec.Body.String())
+	}
+	body := decode(t, rec)
+	temp, _ := body["temporaryPassword"].(string)
+	carolID := int64(body["id"].(float64))
+	if rec := e.do("POST", "/api/v1/auth/login", map[string]string{"username": "carol", "password": temp}); rec.Code != 200 {
+		t.Fatalf("temporary login: %d %s", rec.Code, rec.Body.String())
+	}
+	e.alerts.Step(context.Background())
+	got := e.do("GET", "/api/v1/me/alerts?type=temporary_access_login", nil, root.mods()...).Body.String()
+	if !strings.Contains(got, `"account":`+itoa(carolID)) || strings.Contains(got, "Carol") || strings.Contains(got, temp) {
+		t.Fatalf("admin inbox = %s", got)
+	}
+}

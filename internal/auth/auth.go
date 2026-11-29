@@ -88,6 +88,12 @@ type LoginRecorder interface {
 	RecordSuccess(ctx context.Context, r *http.Request, method string, userID int64)
 }
 
+// TemporaryLoginRecorder is optionally implemented by a LoginRecorder to audit a
+// sign-in with an administrator-issued temporary password (a restricted session).
+type TemporaryLoginRecorder interface {
+	RecordTemporaryLogin(ctx context.Context, r *http.Request, userID int64)
+}
+
 // loginFailed reports a rejected credential (never a rate-limited or malformed request).
 func (h *Handler) loginFailed(r *http.Request, method string) {
 	if h.logins != nil {
@@ -507,6 +513,9 @@ func (h *Handler) startSession(w http.ResponseWriter, r *http.Request, user iden
 	h.log.Info(event, "user_id", user.ID, "session_id", sess.ID, "peer", peerKey(r.RemoteAddr))
 	if method := sessionMethods[event]; method != "" && h.logins != nil {
 		h.logins.RecordSuccess(r.Context(), r, method, user.ID)
+		if t, ok := h.logins.(TemporaryLoginRecorder); ok && sess.Restricted {
+			t.RecordTemporaryLogin(r.Context(), r, user.ID)
+		}
 	}
 	h.setCookie(w, sess, secret)
 	return sess, secret, nil
