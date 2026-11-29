@@ -2,7 +2,6 @@ package api_test
 
 import (
 	"net/http"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -155,5 +154,3 @@ func TestSecuritySettingsAndTraffic(t *testing.T) {
 		t.Fatalf("bad hours = %d", rec.Code)
 	}
 }
-
-func itoa(n int64) string { return strconv.FormatInt(n, 10) }

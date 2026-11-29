@@ -128,6 +128,9 @@ type Handler struct {
 	oidcClient      *http.Client
 	oidcTimeout     time.Duration
 	oidcBeginLimits *Limiter
+
+	enrollment        EnrollmentStore // nil: invitations and temporary passwords unavailable
+	invitationLimiter *Limiter
 }
 
 // CheckPassword verifies a recent-authentication proof using the same per-account
@@ -198,9 +201,11 @@ func New(opts Options) (*Handler, error) {
 func (h *Handler) Register(r server.Registrar) {
 	h.registerLoginFlow(r)
 	r.Handle("POST /api/v1/auth/login", noStore(http.HandlerFunc(h.login)))
-	r.Handle("POST /api/v1/auth/logout", h.RequireSession(http.HandlerFunc(h.logout)))
-	r.Handle("GET /api/v1/auth/session", h.RequireSession(http.HandlerFunc(h.current)))
-	r.Handle("GET /api/v1/auth/csrf", h.RequireSession(http.HandlerFunc(h.csrf)))
+	// Only these three session routes (and enrollment completion) accept a restricted
+	// enrollment session; every other RequireSession route refuses it.
+	r.Handle("POST /api/v1/auth/logout", h.RequireEnrollmentSession(http.HandlerFunc(h.logout)))
+	r.Handle("GET /api/v1/auth/session", h.RequireEnrollmentSession(http.HandlerFunc(h.current)))
+	r.Handle("GET /api/v1/auth/csrf", h.RequireEnrollmentSession(http.HandlerFunc(h.csrf)))
 	r.Handle("GET /api/v1/auth/sessions", h.RequireSession(http.HandlerFunc(h.listSessions)))
 	r.Handle("DELETE /api/v1/auth/sessions/{id}", h.RequireSession(http.HandlerFunc(h.revokeSession)))
 	r.Handle("POST /api/v1/auth/reauthenticate", h.RequireSession(http.HandlerFunc(h.reauthenticate)))
@@ -210,6 +215,7 @@ func (h *Handler) Register(r server.Registrar) {
 	if len(h.oidc) > 0 {
 		h.registerOIDC(r)
 	}
+	h.registerEnrollment(r)
 }
 
 // noStore forbids caching of personalized or credential-bearing responses.
@@ -260,8 +266,20 @@ func csrfToken(secret string) string {
 // RequireSession authenticates the request from the session cookie only. For unsafe
 // methods it also requires an exact same-origin Origin header and the session's CSRF
 // token. On success the session is available through FromContext. Responses are
-// marked Cache-Control: no-store.
+// marked Cache-Control: no-store. A restricted enrollment session (an account that
+// must replace its temporary password) is refused with 403 password_change_required.
 func (h *Handler) RequireSession(next http.Handler) http.Handler {
+	return h.requireSession(next, false)
+}
+
+// RequireEnrollmentSession is RequireSession that also admits a restricted enrollment
+// session. Use it only for routes such a session needs: its own state, CSRF token,
+// sign-out and setting the new password.
+func (h *Handler) RequireEnrollmentSession(next http.Handler) http.Handler {
+	return h.requireSession(next, true)
+}
+
+func (h *Handler) requireSession(next http.Handler, allowRestricted bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		unsafe := !safeMethod(r.Method)
@@ -290,6 +308,10 @@ func (h *Handler) RequireSession(next http.Handler) http.Handler {
 				server.WriteError(w, http.StatusForbidden, "csrf_failed", "missing or invalid CSRF token")
 				return
 			}
+		}
+		if sess.Restricted && !allowRestricted {
+			server.WriteError(w, http.StatusForbidden, "password_change_required", "set a new password to continue")
+			return
 		}
 		st := &authState{sess: sess, user: user, secret: c.Value}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, st)))
@@ -388,6 +410,9 @@ type stateJSON struct {
 	Session       sessionJSON `json:"session"`
 	RecentAuthEnd time.Time   `json:"recentAuthUntil"`
 	CSRFToken     string      `json:"csrfToken"`
+	// PasswordChangeRequired marks a restricted enrollment session: the client must
+	// send the user to set a new password before anything else works.
+	PasswordChangeRequired bool `json:"passwordChangeRequired"`
 }
 
 func toSessionJSON(s identity.Session, current bool) sessionJSON {
@@ -399,7 +424,7 @@ func toSessionJSON(s identity.Session, current bool) sessionJSON {
 func toState(u identity.User, s identity.Session, secret string) stateJSON {
 	return stateJSON{User: userJSON{ID: u.ID, Username: u.Username, IsAdmin: u.IsAdmin},
 		Session: toSessionJSON(s, true), RecentAuthEnd: s.AuthenticatedAt.Add(ReauthWindow),
-		CSRFToken: csrfToken(secret)}
+		CSRFToken: csrfToken(secret), PasswordChangeRequired: s.Restricted}
 }
 
 func (h *Handler) login(w http.ResponseWriter, r *http.Request) {

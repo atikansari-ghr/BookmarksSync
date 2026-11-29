@@ -56,7 +56,8 @@ func (a *API) recordAdminActivity(r *http.Request, action, targetType string, ta
 		return
 	}
 	switch action {
-	case "user_created", "user_updated", "password_reset", "factor_reset", "connection_revoked":
+	case "user_created", "user_updated", "password_reset", "factor_reset", "connection_revoked",
+		"user_invited", "temporary_password_issued", "profile_updated":
 		if a.notifications != nil {
 			a.notifications.QueueAdminAlert(notifications.AlertSecurity, "Account security settings changed", "An administrator changed an account or sign-in setting. Review the admin activity page for details.")
 		}
@@ -70,7 +71,20 @@ func (a *API) queueUserNotification(userID int64, category string) {
 }
 
 func userJSON(u identity.UserInfo) map[string]any {
-	return map[string]any{"id": u.ID, "username": u.Username, "isAdmin": u.IsAdmin, "active": u.Active, "createdAt": u.CreatedAt, "lastContactAt": timeOrNil(u.LastContactAt)}
+	role := "user"
+	if u.IsAdmin {
+		role = "admin"
+	}
+	return map[string]any{"id": u.ID, "username": u.Username, "fullName": u.FullName, "email": nilIfEmpty(u.Email), "role": role,
+		"isAdmin": u.IsAdmin, "active": u.Active, "state": u.State, "passwordChangeRequired": u.PasswordChangeRequired,
+		"temporaryPasswordExpiresAt": timeOrNil(u.PasswordExpiresAt), "createdAt": u.CreatedAt,
+		"lastSignInAt": timeOrNil(u.LastSignInAt), "lastContactAt": timeOrNil(u.LastContactAt)}
+}
+func nilIfEmpty(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
 }
 func tokenJSON(t identity.APIToken) map[string]any {
 	return map[string]any{"id": t.ID, "label": t.Label, "scopes": t.Scopes, "createdAt": t.CreatedAt, "expiresAt": timeOrNil(t.ExpiresAt), "lastUsedAt": timeOrNil(t.LastUsedAt), "revoked": t.Revoked, "expired": t.Expired}
@@ -163,7 +177,7 @@ func (a *API) serveMe(w http.ResponseWriter, r *http.Request) bool {
 		if err != nil {
 			writeDomainError(w, err)
 		} else {
-			writeJSON(w, 200, map[string]any{"id": u.ID, "username": u.Username, "isAdmin": u.IsAdmin, "createdAt": u.CreatedAt})
+			writeJSON(w, 200, map[string]any{"id": u.ID, "username": u.Username, "fullName": u.FullName, "email": nilIfEmpty(u.Email), "isAdmin": u.IsAdmin, "createdAt": u.CreatedAt})
 		}
 		return true
 	case "/api/v1/me/dashboard":
@@ -518,82 +532,11 @@ func (a *API) serveAdmin(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	if p == "/api/v1/admin/users" && r.Method == http.MethodPost {
-		var in struct {
-			Username string `json:"username"`
-			Password string `json:"password"`
-			Admin    bool   `json:"isAdmin"`
-		}
-		if !decodeJSON(w, r, &in) {
-			return true
-		}
-		u, err := a.ids.CreateUser(r.Context(), in.Username, in.Password, in.Admin)
-		if err != nil {
-			writeDomainError(w, err)
-			return true
-		}
-		a.recordAdminActivity(r, "user_created", "user", u.ID)
-		info, err := a.ids.GetUserByID(r.Context(), u.ID)
-		if err != nil {
-			writeDomainError(w, err)
-		} else {
-			writeJSON(w, 201, userJSON(info))
-		}
+		a.createAccount(w, r)
 		return true
 	}
 	if p == "/api/v1/admin/users" && r.Method == http.MethodGet {
-		page, e1 := queryInt(r, "page", 0)
-		limit, e2 := queryInt(r, "limit", 50)
-		if e1 != nil || e2 != nil || page < 0 || page > 1_000_000 || limit < 1 {
-			server.WriteError(w, 400, "invalid_request", "invalid pagination")
-			return true
-		}
-		effective := min(limit, 200)
-		offset := int(page * effective)
-		users, err := a.ids.ListUsersPage(r.Context(), int(effective+1), offset)
-		if err != nil {
-			writeDomainError(w, err)
-			return true
-		}
-		stats, err := a.bm.Stats(r.Context())
-		if err != nil {
-			writeDomainError(w, err)
-			return true
-		}
-		hasMore := int64(len(users)) > effective
-		if hasMore {
-			users = users[:effective]
-		}
-		themeDefaults, err := a.ids.ListUserThemeDefaults(r.Context())
-		if err != nil {
-			writeDomainError(w, err)
-			return true
-		}
-		out := make([]map[string]any, 0, len(users))
-		for _, u := range users {
-			row := userJSON(u)
-			st := stats[u.ID]
-			conns, err := a.ids.ListCredentials(r.Context(), u.ID)
-			if err != nil {
-				writeDomainError(w, err)
-				return true
-			}
-			activeConnections := 0
-			for _, c := range conns {
-				if !c.Revoked {
-					activeConnections++
-				}
-			}
-			row["bookmarkCount"] = st.Bookmarks
-			row["folderCount"] = st.Folders
-			row["storageBytes"] = st.StorageBytes
-			row["connectionCount"] = activeConnections
-			row["themeDefault"] = themeDefaults[u.ID]
-			if _, ok := themeDefaults[u.ID]; !ok {
-				row["themeDefault"] = nil
-			}
-			out = append(out, row)
-		}
-		writeJSON(w, 200, map[string]any{"users": out, "page": page, "limit": effective, "hasMore": hasMore})
+		a.listAccounts(w, r)
 		return true
 	}
 	if p == "/api/v1/admin/system" && r.Method == http.MethodGet {
