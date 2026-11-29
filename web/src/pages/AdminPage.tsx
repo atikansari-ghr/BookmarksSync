@@ -4,6 +4,7 @@ import { Busy } from '../components/common'
 import { Workspace } from '../components/Workspace'
 import { AdminBackups } from '../components/AdminBackups'
 import { AdminNotifications } from '../components/AdminNotifications'
+import { AdminSiteIcons } from '../components/AdminSiteIcons'
 import { AdminUpdates } from '../components/AdminUpdates'
 import { useApp } from '../context'
 
@@ -155,6 +156,7 @@ function Admin() {
       <AdminUpdates />
       <AdminBackups />
       <AdminNotifications />
+      <AdminSiteIcons />
 
       <section className="ws-card glass admin-section" aria-labelledby="network-access-title">
         <form className="stack" onSubmit={saveNetworkAccess}>

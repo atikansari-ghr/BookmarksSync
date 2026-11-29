@@ -571,6 +571,7 @@ function Collection({ scopes, active, setActive, api, shareError }: Omit<ReturnT
                     rovingId={rovingId}
                     onRove={setRoving}
                     carried={carriedBookmarks}
+                    iconUrl={(id) => api.iconUrl(id)}
                   />
                 )}
                 {list.state === 'ready' && list.data.hasMore && (

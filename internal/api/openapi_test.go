@@ -247,6 +247,7 @@ func TestOpenAPIOperationsDocumentSuccessContracts(t *testing.T) {
 		"adminApproveUpdate":              true,
 		"updateMyNotificationPreferences": true, "beginNotificationBinding": true,
 		"confirmNotificationBinding": true,
+		"adminUpdateSiteIcons":       true, "adminRefreshSiteIcons": true,
 	}
 	// Literal status expectations are derived from the real handlers. Login
 	// intentionally has both outcomes because TOTP is configured per account.
@@ -275,6 +276,8 @@ func TestOpenAPIOperationsDocumentSuccessContracts(t *testing.T) {
 		"post /me/connections": {"201"}, "patch /me/connections/{id}": {"200"}, "delete /me/connections/{id}": {"204"},
 		"get /bookmarks": {"200"}, "post /bookmarks": {"201"},
 		"get /bookmarks/{id}": {"200"}, "patch /bookmarks/{id}": {"200"},
+		"get /bookmarks/{id}/icon": {"200"},
+		"get /admin/site-icons":    {"200"}, "patch /admin/site-icons": {"200"}, "post /admin/site-icons/refresh": {"202"},
 		"post /bookmarks/bulk-move": {"204"},
 		"delete /bookmarks/{id}":    {"204"}, "delete /folders/{folderId}/bookmarks/{id}": {"204"},
 		"put /bookmarks/{id}/favorite": {"204"}, "delete /bookmarks/{id}/favorite": {"204"},

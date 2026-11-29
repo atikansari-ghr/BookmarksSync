@@ -3,6 +3,7 @@ import type { Bookmark } from '../api'
 import { StarIcon } from '../components/icons'
 import { safeHref } from '../workspace'
 import { dropWhere, type Drop } from './dnd'
+import { SiteIcon } from './SiteIcon'
 
 interface Props {
   items: Bookmark[]
@@ -22,6 +23,8 @@ interface Props {
   rovingId: number
   onRove: (id: number) => void
   carried: ReadonlySet<number>
+  /** URL of a bookmark's cached icon; without it every row shows the fallback. */
+  iconUrl?: (id: number) => string
 }
 
 /** Bookmarks of the open view, list-first with an optional grid layout. */
@@ -65,6 +68,7 @@ export function BookmarkList(p: Props) {
                 onChange={(e) => p.onSelect(b.id, e.target.checked)}
               />
             )}
+            <SiteIcon src={p.iconUrl?.(b.id)} url={b.url} />
             <div className="bm-main">
               {href ? (
                 <a className="bm-title" href={href} target="_blank" rel="noopener noreferrer">{b.title}</a>
