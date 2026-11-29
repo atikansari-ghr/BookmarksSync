@@ -91,6 +91,17 @@ type Bookmarks interface {
 	DeleteFolder(context.Context, bookmarks.Scope, int64) error
 	SetChildOrder(context.Context, bookmarks.Scope, int64, []bookmarks.ChildRef) error
 	ListTags(context.Context, bookmarks.Scope) ([]bookmarks.TagCount, error)
+	SearchTags(context.Context, bookmarks.Scope, bookmarks.TagQuery) (bookmarks.TagPage, error)
+	RenameTag(context.Context, bookmarks.Scope, string, string, bool) (bookmarks.TagChangeResult, error)
+	MergeTags(context.Context, bookmarks.Scope, []string, string, bool) (bookmarks.TagChangeResult, error)
+	DeleteTags(context.Context, bookmarks.Scope, []string, bool) (bookmarks.TagChangeResult, error)
+	AssignTags(context.Context, bookmarks.Scope, []int64, []string, []string, bool) (bookmarks.TagChangeResult, error)
+	ListShortcuts(context.Context, int64, string) ([]bookmarks.Shortcut, error)
+	GetShortcut(context.Context, int64, int64) (bookmarks.Shortcut, error)
+	CreateShortcut(context.Context, int64, bookmarks.ShortcutInput) (bookmarks.Shortcut, error)
+	UpdateShortcut(context.Context, int64, int64, bookmarks.ShortcutUpdate) (bookmarks.Shortcut, error)
+	DeleteShortcut(context.Context, int64, int64) error
+	LaunchShortcut(context.Context, int64, string) (bookmarks.ShortcutLaunch, error)
 	ListDuplicates(context.Context, bookmarks.Scope, int, int) (bookmarks.DuplicateList, error)
 	Dashboard(context.Context, bookmarks.Scope, time.Time, int, int) (bookmarks.DashboardSummary, error)
 	ListTrash(context.Context, bookmarks.Scope, int, int) ([]bookmarks.TrashItem, error)
@@ -301,6 +312,16 @@ var routePolicies = []RouteInfo{
 	{Method: "DELETE", Path: "/api/v1/folders/{id}", TokenScope: identity.ScopeBookmarksWrite},
 	{Method: "PUT", Path: "/api/v1/folders/{id}/order", TokenScope: identity.ScopeBookmarksWrite},
 	{Method: "GET", Path: "/api/v1/tags", TokenScope: identity.ScopeBookmarksRead},
+	{Method: "POST", Path: "/api/v1/tags/rename", TokenScope: identity.ScopeBookmarksWrite},
+	{Method: "POST", Path: "/api/v1/tags/merge", TokenScope: identity.ScopeBookmarksWrite},
+	{Method: "POST", Path: "/api/v1/tags/delete", TokenScope: identity.ScopeBookmarksWrite},
+	{Method: "POST", Path: "/api/v1/tags/assign", TokenScope: identity.ScopeBookmarksWrite},
+	{Method: "GET", Path: "/api/v1/shortcuts", TokenScope: identity.ScopeBookmarksRead},
+	{Method: "POST", Path: "/api/v1/shortcuts", TokenScope: identity.ScopeBookmarksWrite},
+	{Method: "POST", Path: "/api/v1/shortcuts/launch", TokenScope: identity.ScopeBookmarksRead},
+	{Method: "GET", Path: "/api/v1/shortcuts/{id}", TokenScope: identity.ScopeBookmarksRead},
+	{Method: "PATCH", Path: "/api/v1/shortcuts/{id}", TokenScope: identity.ScopeBookmarksWrite},
+	{Method: "DELETE", Path: "/api/v1/shortcuts/{id}", TokenScope: identity.ScopeBookmarksWrite},
 	{Method: "GET", Path: "/api/v1/duplicates", TokenScope: identity.ScopeBookmarksRead},
 	{Method: "POST", Path: "/api/v1/link-checks", TokenScope: identity.ScopeBookmarksWrite},
 	{Method: "GET", Path: "/api/v1/link-checks/{id}", TokenScope: identity.ScopeBookmarksRead},
@@ -460,7 +481,7 @@ func (a *API) authorize(rt RouteInfo, next http.Handler) http.Handler {
 }
 
 func (a *API) serve(w http.ResponseWriter, r *http.Request, rt RouteInfo) {
-	if a.serveBrandingAsset(w, r) || a.servePresentation(w, r) || a.serveBookmarks(w, r) || a.serveFolders(w, r) || a.serveTags(w, r) || a.serveDuplicates(w, r) || a.serveLinkChecks(w, r) || a.serveTrash(w, r) || a.serveShares(w, r) || a.serveMe(w, r) || a.serveTokens(w, r) || a.serveConnections(w, r) || a.serveBackups(w, r) || a.serveUserNotifications(w, r) || a.serveNotifications(w, r) || a.serveUpdates(w, r) || a.serveAdmin(w, r) || a.serveTransfer(w, r) {
+	if a.serveBrandingAsset(w, r) || a.servePresentation(w, r) || a.serveBookmarks(w, r) || a.serveFolders(w, r) || a.serveTags(w, r) || a.serveShortcuts(w, r) || a.serveDuplicates(w, r) || a.serveLinkChecks(w, r) || a.serveTrash(w, r) || a.serveShares(w, r) || a.serveMe(w, r) || a.serveTokens(w, r) || a.serveConnections(w, r) || a.serveBackups(w, r) || a.serveUserNotifications(w, r) || a.serveNotifications(w, r) || a.serveUpdates(w, r) || a.serveAdmin(w, r) || a.serveTransfer(w, r) {
 		return
 	}
 	server.WriteError(w, http.StatusNotFound, "not_found", "route not found")

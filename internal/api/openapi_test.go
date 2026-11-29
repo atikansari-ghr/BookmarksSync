@@ -199,6 +199,7 @@ func TestOpenAPIRouteAndAuthorizationParity(t *testing.T) {
 		"get /tags", "get /export", "post /import", "get /duplicates",
 		"put /bookmarks/{id}/favorite", "delete /bookmarks/{id}/favorite",
 		"post /bookmarks/bulk-move",
+		"post /tags/rename", "post /tags/merge", "post /tags/delete", "post /tags/assign",
 	} {
 		parts := strings.SplitN(key, " ", 2)
 		operation := spec.Paths[parts[1]][parts[0]]
@@ -247,6 +248,8 @@ func TestOpenAPIOperationsDocumentSuccessContracts(t *testing.T) {
 		"adminApproveUpdate":              true,
 		"updateMyNotificationPreferences": true, "beginNotificationBinding": true,
 		"confirmNotificationBinding": true,
+		"renameTag":                  true, "mergeTags": true, "deleteTags": true, "assignTags": true,
+		"createShortcut": true, "updateShortcut": true, "launchShortcut": true,
 	}
 	// Literal status expectations are derived from the real handlers. Login
 	// intentionally has both outcomes because TOTP is configured per account.
@@ -281,7 +284,10 @@ func TestOpenAPIOperationsDocumentSuccessContracts(t *testing.T) {
 		"get /folders": {"200"}, "post /folders": {"201"},
 		"get /folders/{id}": {"200"}, "patch /folders/{id}": {"200"},
 		"delete /folders/{id}": {"204"}, "put /folders/{id}/order": {"204"},
-		"get /tags": {"200"}, "get /trash": {"200"}, "get /duplicates": {"200"},
+		"get /tags": {"200"}, "get /trash": {"200"},
+		"post /tags/rename": {"200"}, "post /tags/merge": {"200"}, "post /tags/delete": {"200"}, "post /tags/assign": {"200"},
+		"get /shortcuts": {"200"}, "post /shortcuts": {"201"}, "post /shortcuts/launch": {"200"},
+		"get /shortcuts/{id}": {"200"}, "patch /shortcuts/{id}": {"200"}, "delete /shortcuts/{id}": {"204"}, "get /duplicates": {"200"},
 		"post /link-checks": {"202"}, "get /link-checks/{id}": {"200"},
 		"post /trash/{type}/{id}/restore": {"200"},
 		"delete /trash/{type}/{id}":       {"204"}, "delete /trash": {"204"},
@@ -420,6 +426,10 @@ func TestOpenAPIClientSchemasIncludeCriticalFields(t *testing.T) {
 		"ConnectionCreated":     {"connection", "secret"},
 	}
 	want["ConnectionRenameRequest"] = []string{"label"}
+	want["TagList"] = []string{"tags", "total", "page", "limit", "hasMore"}
+	want["TagChangeResult"] = []string{"affected", "preview", "scope"}
+	want["Shortcut"] = []string{"id", "alias", "name", "kind", "available", "bookmarkId", "template", "url", "bookmarkTitle"}
+	want["ShortcutLaunch"] = []string{"status", "url", "queryIgnored", "shortcut"}
 	want["ConnectionResponse"] = []string{"connection"}
 	for schemaName, properties := range want {
 		schema, ok := spec.Components.Schemas[schemaName]

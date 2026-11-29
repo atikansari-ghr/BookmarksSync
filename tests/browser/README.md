@@ -8,7 +8,8 @@ It never uses a real user profile, signs in to anything, or edits application co
 
 - Node >= 20.
 - Official floccus v5.13.0 Chrome build extracted at `.tools/floccus-5.13.0-chrome`
-  (override with `BH_EXTENSION_DIR`). Official zip SHA256:
+  (override with `BH_EXTENSION_DIR`; set `BH_FLOCCUS_VERSION` too when pointing it at another
+  official build, e.g. 5.14.0). Official zip SHA256:
   `88ea0f8af37eafd585fccee07a2ff4ab55dcfc83039c80ba7dcc306425f97f91`.
 - Playwright's full Chromium in `.tools/pw-browsers` (`PLAYWRIGHT_BROWSERS_PATH` defaults to it).
   If missing, from `tests/browser`:
