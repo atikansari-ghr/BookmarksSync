@@ -250,6 +250,8 @@ func TestOpenAPIOperationsDocumentSuccessContracts(t *testing.T) {
 		"confirmNotificationBinding": true,
 		"renameTag":                  true, "mergeTags": true, "deleteTags": true, "assignTags": true,
 		"createShortcut": true, "updateShortcut": true, "launchShortcut": true,
+		"inspectInvitation": true, "acceptInvitation": true, "completeEnrollment": true,
+		"adminResendInvitation": true, "adminUpdateProfile": true,
 	}
 	// Literal status expectations are derived from the real handlers. Login
 	// intentionally has both outcomes because TOTP is configured per account.
@@ -311,6 +313,11 @@ func TestOpenAPIOperationsDocumentSuccessContracts(t *testing.T) {
 		"get /admin/notifications":                          {"200"}, "put /admin/notifications": {"200"}, "post /admin/notifications/test": {"200"},
 		"post /index.php/login/v2": {"200"}, "post /login/v2/poll": {"200"}, "get /auth/connect": {"200"}, "get /auth/connect/continuation": {"200"}, "post /auth/connect/approve": {"200"},
 		"get /auth/presentation": {"200"}, "get /auth/presentation/assets/{id}": {"200"},
+		"post /auth/invitation/inspect": {"200"}, "post /auth/invitation/accept": {"200"},
+		"post /auth/enrollment/password":            {"200"},
+		"post /admin/users/{id}/temporary-password": {"200"},
+		"post /admin/users/{id}/invitation":         {"200"}, "delete /admin/users/{id}/invitation": {"204"},
+		"patch /admin/users/{id}/profile": {"200"},
 	}
 	seenBodies := map[string]bool{}
 	for path, methods := range spec.Paths {

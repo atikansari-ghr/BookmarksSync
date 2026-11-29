@@ -337,7 +337,8 @@ func (h *Handler) currentSession(r *http.Request) (identity.Session, identity.Us
 		return identity.Session{}, identity.User{}, false
 	}
 	sess, user, err := h.ids.ResolveSession(r.Context(), c.Value)
-	return sess, user, err == nil
+	// A restricted enrollment session can never link a provider.
+	return sess, user, err == nil && !sess.Restricted
 }
 
 func (h *Handler) oidcCallback(w http.ResponseWriter, r *http.Request) {

@@ -258,12 +258,17 @@ func (s *Service) dummy() string {
 }
 
 // VerifyPassword checks an interactive password. Never use it for floccus auth.
+// Pending (invited) accounts have no usable password and an expired temporary
+// password no longer verifies; both fail like a wrong password, after the same
+// Argon2id work.
 func (s *Service) VerifyPassword(ctx context.Context, username, password string) (User, error) {
 	var u User
-	var admin, active int
+	var admin, active, mustChange int
 	var hash string
-	err := s.db.QueryRowContext(ctx, `SELECT id, username, is_admin, active, password_hash FROM users WHERE username = ?`, username).
-		Scan(&u.ID, &u.Username, &admin, &active, &hash)
+	var pwExpires sql.NullInt64
+	err := s.db.QueryRowContext(ctx, `SELECT id, username, is_admin, active, password_hash, password_must_change, password_expires_at
+		FROM users WHERE username = ?`, username).
+		Scan(&u.ID, &u.Username, &admin, &active, &hash, &mustChange, &pwExpires)
 	if errors.Is(err, sql.ErrNoRows) {
 		verifyHash(s.dummy(), password)
 		return User{}, ErrUnauthorized
@@ -271,8 +276,13 @@ func (s *Service) VerifyPassword(ctx context.Context, username, password string)
 	if err != nil {
 		return User{}, err
 	}
+	if !strings.HasPrefix(hash, "$argon2id$") {
+		verifyHash(s.dummy(), password)
+		return User{}, ErrUnauthorized
+	}
 	ok := verifyHash(hash, password)
-	if !ok || active != 1 {
+	expired := mustChange == 1 && pwExpires.Valid && pwExpires.Int64 <= s.now().UnixMilli()
+	if !ok || active != 1 || expired {
 		return User{}, ErrUnauthorized
 	}
 	u.IsAdmin, u.Active = admin == 1, true
