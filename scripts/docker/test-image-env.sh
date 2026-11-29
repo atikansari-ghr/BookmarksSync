@@ -49,7 +49,7 @@ printf 'BOOKMARKSYNC_IMAGE=%s\nPRIVATE_SENTINEL=preserved\n' "$old" > "$tmp/depl
 if IMAGE_TEST_FAIL=1 bash "$helper" upgrade ghcr.io/atikansari-ghr/bookmarksync:build-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb "$tmp/backups"; then exit 1; fi
 grep -Fxq "BOOKMARKSYNC_IMAGE=$old" "$tmp/deployment/.env"
 grep -Fxq 'PRIVATE_SENTINEL=preserved' "$tmp/deployment/.env"
-grep -q '/run/bookmarksync-restore-volume.sh /backup/source.zip' "$tmp/log"
+grep -q 'bookmarksync-restore-volume /backup/source.zip' "$tmp/log"
 chmod 777 "$tmp/deployment/.tools"
 if bash "$helper" upgrade ghcr.io/atikansari-ghr/bookmarksync:build-cccccccccccccccccccccccccccccccccccccccc "$tmp/backups"; then
   echo 'unsafe browser update state accepted' >&2; exit 1
