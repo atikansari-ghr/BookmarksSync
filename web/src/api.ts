@@ -212,6 +212,41 @@ export interface Tag {
   count: number
 }
 
+export interface TagPage {
+  tags: Tag[]
+  total: number
+  page: number
+  limit: number
+  hasMore: boolean
+}
+
+export interface TagChangeResult {
+  affected: number
+  preview: boolean
+  scope: 'private' | 'share'
+}
+
+export interface Shortcut {
+  id: number
+  alias: string
+  name: string
+  kind: 'bookmark' | 'search'
+  available: boolean
+  bookmarkId: number | null
+  template: string | null
+  url: string | null
+  bookmarkTitle: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ShortcutLaunch {
+  status: 'ok' | 'missing_query' | 'unavailable' | 'unsafe_url'
+  url: string | null
+  queryIgnored: boolean
+  shortcut: Shortcut
+}
+
 export interface ChildRef {
   type: 'folder' | 'bookmark'
   id: number
@@ -342,6 +377,21 @@ export class WorkspaceApi {
   tags() {
     return this.client.request<{ tags: Tag[] }>('GET', this.url('/tags'))
   }
+  searchTags(q: string, page: number, limit: number) {
+    return this.client.request<TagPage>('GET', this.url('/tags', { q: q || undefined, page, limit }))
+  }
+  renameTag(from: string, to: string, preview = false) {
+    return this.client.request<TagChangeResult>('POST', this.url('/tags/rename'), { from, to, preview })
+  }
+  mergeTags(sources: string[], target: string, preview = false) {
+    return this.client.request<TagChangeResult>('POST', this.url('/tags/merge'), { sources, target, preview })
+  }
+  deleteTags(tags: string[], preview = false) {
+    return this.client.request<TagChangeResult>('POST', this.url('/tags/delete'), { tags, preview })
+  }
+  assignTags(bookmarkIds: number[], add: string[], remove: string[], preview = false) {
+    return this.client.request<TagChangeResult>('POST', this.url('/tags/assign'), { bookmarkIds, add, remove, preview })
+  }
   duplicates(page = 0) {
     return this.client.request<DuplicateList>('GET', this.url('/duplicates', { page }))
   }
@@ -369,6 +419,22 @@ export class WorkspaceApi {
   }
   emptyTrash() {
     return this.client.request<void>('DELETE', '/api/v1/trash')
+  }
+  // Shortcuts are personal, never collection-scoped.
+  shortcuts(q = '') {
+    return this.client.request<{ shortcuts: Shortcut[] }>('GET', `/api/v1/shortcuts${q ? '?q=' + encodeURIComponent(q) : ''}`)
+  }
+  createShortcut(s: { alias: string; name?: string; kind: Shortcut['kind']; bookmarkId?: number; template?: string }) {
+    return this.client.request<Shortcut>('POST', '/api/v1/shortcuts', s)
+  }
+  updateShortcut(id: number, s: { alias?: string; name?: string; bookmarkId?: number; template?: string }) {
+    return this.client.request<Shortcut>('PATCH', `/api/v1/shortcuts/${id}`, s)
+  }
+  deleteShortcut(id: number) {
+    return this.client.request<void>('DELETE', `/api/v1/shortcuts/${id}`)
+  }
+  launchShortcut(input: string) {
+    return this.client.request<ShortcutLaunch>('POST', '/api/v1/shortcuts/launch', { input })
   }
   // Shares are not collection-scoped.
   incomingShares() {

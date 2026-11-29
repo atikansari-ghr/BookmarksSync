@@ -104,7 +104,7 @@ func TestAssetsAreCachedImmutablyAndMissingFilesAre404(t *testing.T) {
 // headers as the auth pages.
 func TestWorkspaceRoutesServeTheAppShellExactly(t *testing.T) {
 	h := handlerFor(t, testFiles)
-	for _, p := range []string{"/bookmarks", "/duplicates", "/dashboard", "/admin"} {
+	for _, p := range []string{"/bookmarks", "/tags", "/shortcuts", "/duplicates", "/dashboard", "/admin"} {
 		rec := get(t, h, "GET", p)
 		if rec.Code != 200 || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") || !strings.Contains(rec.Body.String(), `<div id="root">`) {
 			t.Fatalf("%s: %d %s %q", p, rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())

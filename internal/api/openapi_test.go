@@ -199,6 +199,7 @@ func TestOpenAPIRouteAndAuthorizationParity(t *testing.T) {
 		"get /tags", "get /export", "post /import", "get /duplicates",
 		"put /bookmarks/{id}/favorite", "delete /bookmarks/{id}/favorite",
 		"post /bookmarks/bulk-move",
+		"post /tags/rename", "post /tags/merge", "post /tags/delete", "post /tags/assign",
 	} {
 		parts := strings.SplitN(key, " ", 2)
 		operation := spec.Paths[parts[1]][parts[0]]
@@ -249,6 +250,10 @@ func TestOpenAPIOperationsDocumentSuccessContracts(t *testing.T) {
 		"confirmNotificationBinding":  true,
 		"adminUpdateSecuritySettings": true, "adminCreateIpBlock": true,
 		"markMyAlertsRead": true, "updateMyAlertPreferences": true, "adminUpdateAlertSettings": true,
+		"renameTag": true, "mergeTags": true, "deleteTags": true, "assignTags": true,
+		"createShortcut": true, "updateShortcut": true, "launchShortcut": true,
+		"inspectInvitation": true, "acceptInvitation": true, "completeEnrollment": true,
+		"adminResendInvitation": true, "adminUpdateProfile": true,
 	}
 	// Literal status expectations are derived from the real handlers. Login
 	// intentionally has both outcomes because TOTP is configured per account.
@@ -283,7 +288,10 @@ func TestOpenAPIOperationsDocumentSuccessContracts(t *testing.T) {
 		"get /folders": {"200"}, "post /folders": {"201"},
 		"get /folders/{id}": {"200"}, "patch /folders/{id}": {"200"},
 		"delete /folders/{id}": {"204"}, "put /folders/{id}/order": {"204"},
-		"get /tags": {"200"}, "get /trash": {"200"}, "get /duplicates": {"200"},
+		"get /tags": {"200"}, "get /trash": {"200"},
+		"post /tags/rename": {"200"}, "post /tags/merge": {"200"}, "post /tags/delete": {"200"}, "post /tags/assign": {"200"},
+		"get /shortcuts": {"200"}, "post /shortcuts": {"201"}, "post /shortcuts/launch": {"200"},
+		"get /shortcuts/{id}": {"200"}, "patch /shortcuts/{id}": {"200"}, "delete /shortcuts/{id}": {"204"}, "get /duplicates": {"200"},
 		"post /link-checks": {"202"}, "get /link-checks/{id}": {"200"},
 		"post /trash/{type}/{id}/restore": {"200"},
 		"delete /trash/{type}/{id}":       {"204"}, "delete /trash": {"204"},
@@ -312,6 +320,11 @@ func TestOpenAPIOperationsDocumentSuccessContracts(t *testing.T) {
 		"get /admin/security/audit": {"200"}, "get /admin/security/traffic": {"200"},
 		"get /me/alerts": {"200"}, "post /me/alerts/read": {"200"}, "get /me/alerts/preferences": {"200"}, "put /me/alerts/preferences": {"200"},
 		"delete /me/alerts/{id}": {"204"}, "get /admin/alerts": {"200"}, "put /admin/alerts": {"200"},
+		"post /auth/invitation/inspect": {"200"}, "post /auth/invitation/accept": {"200"},
+		"post /auth/enrollment/password":            {"200"},
+		"post /admin/users/{id}/temporary-password": {"200"},
+		"post /admin/users/{id}/invitation":         {"200"}, "delete /admin/users/{id}/invitation": {"204"},
+		"patch /admin/users/{id}/profile": {"200"},
 	}
 	seenBodies := map[string]bool{}
 	for path, methods := range spec.Paths {
@@ -427,6 +440,10 @@ func TestOpenAPIClientSchemasIncludeCriticalFields(t *testing.T) {
 		"ConnectionCreated":     {"connection", "secret"},
 	}
 	want["ConnectionRenameRequest"] = []string{"label"}
+	want["TagList"] = []string{"tags", "total", "page", "limit", "hasMore"}
+	want["TagChangeResult"] = []string{"affected", "preview", "scope"}
+	want["Shortcut"] = []string{"id", "alias", "name", "kind", "available", "bookmarkId", "template", "url", "bookmarkTitle"}
+	want["ShortcutLaunch"] = []string{"status", "url", "queryIgnored", "shortcut"}
 	want["ConnectionResponse"] = []string{"connection"}
 	for schemaName, properties := range want {
 		schema, ok := spec.Components.Schemas[schemaName]

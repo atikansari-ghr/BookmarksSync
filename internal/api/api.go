@@ -93,6 +93,17 @@ type Bookmarks interface {
 	DeleteFolder(context.Context, bookmarks.Scope, int64) error
 	SetChildOrder(context.Context, bookmarks.Scope, int64, []bookmarks.ChildRef) error
 	ListTags(context.Context, bookmarks.Scope) ([]bookmarks.TagCount, error)
+	SearchTags(context.Context, bookmarks.Scope, bookmarks.TagQuery) (bookmarks.TagPage, error)
+	RenameTag(context.Context, bookmarks.Scope, string, string, bool) (bookmarks.TagChangeResult, error)
+	MergeTags(context.Context, bookmarks.Scope, []string, string, bool) (bookmarks.TagChangeResult, error)
+	DeleteTags(context.Context, bookmarks.Scope, []string, bool) (bookmarks.TagChangeResult, error)
+	AssignTags(context.Context, bookmarks.Scope, []int64, []string, []string, bool) (bookmarks.TagChangeResult, error)
+	ListShortcuts(context.Context, int64, string) ([]bookmarks.Shortcut, error)
+	GetShortcut(context.Context, int64, int64) (bookmarks.Shortcut, error)
+	CreateShortcut(context.Context, int64, bookmarks.ShortcutInput) (bookmarks.Shortcut, error)
+	UpdateShortcut(context.Context, int64, int64, bookmarks.ShortcutUpdate) (bookmarks.Shortcut, error)
+	DeleteShortcut(context.Context, int64, int64) error
+	LaunchShortcut(context.Context, int64, string) (bookmarks.ShortcutLaunch, error)
 	ListDuplicates(context.Context, bookmarks.Scope, int, int) (bookmarks.DuplicateList, error)
 	Dashboard(context.Context, bookmarks.Scope, time.Time, int, int) (bookmarks.DashboardSummary, error)
 	ListTrash(context.Context, bookmarks.Scope, int, int) ([]bookmarks.TrashItem, error)
@@ -316,6 +327,16 @@ var routePolicies = []RouteInfo{
 	{Method: "DELETE", Path: "/api/v1/folders/{id}", TokenScope: identity.ScopeBookmarksWrite},
 	{Method: "PUT", Path: "/api/v1/folders/{id}/order", TokenScope: identity.ScopeBookmarksWrite},
 	{Method: "GET", Path: "/api/v1/tags", TokenScope: identity.ScopeBookmarksRead},
+	{Method: "POST", Path: "/api/v1/tags/rename", TokenScope: identity.ScopeBookmarksWrite},
+	{Method: "POST", Path: "/api/v1/tags/merge", TokenScope: identity.ScopeBookmarksWrite},
+	{Method: "POST", Path: "/api/v1/tags/delete", TokenScope: identity.ScopeBookmarksWrite},
+	{Method: "POST", Path: "/api/v1/tags/assign", TokenScope: identity.ScopeBookmarksWrite},
+	{Method: "GET", Path: "/api/v1/shortcuts", TokenScope: identity.ScopeBookmarksRead},
+	{Method: "POST", Path: "/api/v1/shortcuts", TokenScope: identity.ScopeBookmarksWrite},
+	{Method: "POST", Path: "/api/v1/shortcuts/launch", TokenScope: identity.ScopeBookmarksRead},
+	{Method: "GET", Path: "/api/v1/shortcuts/{id}", TokenScope: identity.ScopeBookmarksRead},
+	{Method: "PATCH", Path: "/api/v1/shortcuts/{id}", TokenScope: identity.ScopeBookmarksWrite},
+	{Method: "DELETE", Path: "/api/v1/shortcuts/{id}", TokenScope: identity.ScopeBookmarksWrite},
 	{Method: "GET", Path: "/api/v1/duplicates", TokenScope: identity.ScopeBookmarksRead},
 	{Method: "POST", Path: "/api/v1/link-checks", TokenScope: identity.ScopeBookmarksWrite},
 	{Method: "GET", Path: "/api/v1/link-checks/{id}", TokenScope: identity.ScopeBookmarksRead},
@@ -335,6 +356,10 @@ var routePolicies = []RouteInfo{
 	{Method: "PATCH", Path: "/api/v1/admin/users/{id}", Admin: true, Recent: true},
 	{Method: "POST", Path: "/api/v1/admin/users/{id}/password-reset", Admin: true, Recent: true},
 	{Method: "POST", Path: "/api/v1/admin/users/{id}/factor-reset", Admin: true, Recent: true},
+	{Method: "POST", Path: "/api/v1/admin/users/{id}/temporary-password", Admin: true, Recent: true},
+	{Method: "POST", Path: "/api/v1/admin/users/{id}/invitation", Admin: true, Recent: true},
+	{Method: "DELETE", Path: "/api/v1/admin/users/{id}/invitation", Admin: true, Recent: true},
+	{Method: "PATCH", Path: "/api/v1/admin/users/{id}/profile", Admin: true, Recent: true},
 	{Method: "GET", Path: "/api/v1/admin/users/{id}/connections", Admin: true},
 	{Method: "DELETE", Path: "/api/v1/admin/users/{id}/connections/{cid}", Admin: true, Recent: true},
 	{Method: "GET", Path: "/api/v1/admin/system", Admin: true},
@@ -484,7 +509,7 @@ func (a *API) authorize(rt RouteInfo, next http.Handler) http.Handler {
 }
 
 func (a *API) serve(w http.ResponseWriter, r *http.Request, rt RouteInfo) {
-	if a.serveBrandingAsset(w, r) || a.servePresentation(w, r) || a.serveBookmarks(w, r) || a.serveFolders(w, r) || a.serveTags(w, r) || a.serveDuplicates(w, r) || a.serveLinkChecks(w, r) || a.serveTrash(w, r) || a.serveShares(w, r) || a.serveMe(w, r) || a.serveTokens(w, r) || a.serveConnections(w, r) || a.serveBackups(w, r) || a.serveUserNotifications(w, r) || a.serveAlerts(w, r) || a.serveNotifications(w, r) || a.serveUpdates(w, r) || a.serveSecurity(w, r) || a.serveAdmin(w, r) || a.serveTransfer(w, r) {
+	if a.serveBrandingAsset(w, r) || a.servePresentation(w, r) || a.serveBookmarks(w, r) || a.serveFolders(w, r) || a.serveTags(w, r) || a.serveShortcuts(w, r) || a.serveDuplicates(w, r) || a.serveLinkChecks(w, r) || a.serveTrash(w, r) || a.serveShares(w, r) || a.serveMe(w, r) || a.serveTokens(w, r) || a.serveConnections(w, r) || a.serveBackups(w, r) || a.serveUserNotifications(w, r) || a.serveAlerts(w, r) || a.serveNotifications(w, r) || a.serveUpdates(w, r) || a.serveSecurity(w, r) || a.serveAccountAdmin(w, r) || a.serveAdmin(w, r) || a.serveTransfer(w, r) {
 		return
 	}
 	server.WriteError(w, http.StatusNotFound, "not_found", "route not found")
@@ -794,6 +819,10 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		server.WriteError(w, 401, "unauthenticated", "sign-in required")
 	case errors.Is(err, identity.ErrNotFound), errors.Is(err, bookmarks.ErrNotFound):
 		server.WriteError(w, 404, "not_found", "resource not found")
+	case errors.Is(err, identity.ErrPending):
+		server.WriteError(w, 409, "account_pending", "the account has not been activated; resend the invitation or issue a temporary password")
+	case errors.Is(err, identity.ErrNotPending):
+		server.WriteError(w, 409, "account_not_pending", "the account is already activated")
 	case errors.Is(err, identity.ErrLastAdmin):
 		server.WriteError(w, 409, "last_admin", "at least one active administrator must remain")
 	case errors.Is(err, identity.ErrExists):

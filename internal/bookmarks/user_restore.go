@@ -12,6 +12,25 @@ import (
 // collection. The archive hash is recorded atomically with both imports, making a
 // repeated recovery a no-op. The caller must have resolved a private writable scope.
 func (s *Service) MergeUserRestore(ctx context.Context, sc Scope, archiveSHA256 string, bar, other []ImportNode) (bool, error) {
+	imported, _, err := s.MergeUserRestoreWithShortcuts(ctx, sc, archiveSHA256, bar, other, nil)
+	return imported, err
+}
+
+// MergeUserRestoreWithShortcuts is MergeUserRestore that also adds archived shortcuts
+// in the same transaction, after the trees are imported so bookmark shortcuts can be
+// rebound by URL. Existing aliases are reported as conflicts and never overwritten. A
+// repeated recovery (same archive) changes nothing and returns an empty report.
+func (s *Service) MergeUserRestoreWithShortcuts(ctx context.Context, sc Scope, archiveSHA256 string, bar, other []ImportNode, shortcuts []ShortcutBackup) (bool, ShortcutRestoreReport, error) {
+	report := ShortcutRestoreReport{Conflicts: []string{}, Skipped: []string{}}
+	imported, err := s.mergeUserRestore(ctx, sc, archiveSHA256, bar, other, func(tx *sql.Tx) error {
+		var err error
+		report, err = s.restoreShortcuts(ctx, tx, sc, shortcuts)
+		return err
+	})
+	return imported, report, err
+}
+
+func (s *Service) mergeUserRestore(ctx context.Context, sc Scope, archiveSHA256 string, bar, other []ImportNode, extra func(*sql.Tx) error) (bool, error) {
 	if sc.OwnerID <= 0 || sc.RootFolderID != 0 || sc.Holder != 0 || sc.Actor != 0 && sc.Actor != sc.OwnerID || !sc.Writable {
 		return false, fmt.Errorf("%w: user recovery requires a private writable scope", ErrForbidden)
 	}
@@ -58,6 +77,9 @@ func (s *Service) MergeUserRestore(ctx context.Context, sc Scope, archiveSHA256 
 			if _, err := s.importInto(ctx, tx, sc, parent, part.tree); err != nil {
 				return err
 			}
+		}
+		if err := extra(tx); err != nil {
+			return err
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO user_restore_imports(user_id, archive_sha256, imported_at) VALUES (?, ?, ?)`, sc.OwnerID, archiveSHA256, s.ms()); err != nil {
 			return err

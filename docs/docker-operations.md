@@ -181,9 +181,12 @@ supported images need not include the helper. It never deletes failed-data
 directories.
 
 Backup, verify, restore and the install emptiness check run as one-off
-`docker compose run --pull never` containers on an exact image that must already
-be present locally; the helper refuses rather than building or pulling. (Compose
-has no `run --no-build`; `up --no-build` is still used to start the service.)
+`docker compose run` containers on an exact image that must already be present
+locally; the helper refuses rather than building or pulling. Because the image
+is present, Compose's default pull policy neither pulls nor builds. This avoids
+`run --no-build` (no Compose release has it) and `run --pull` (absent before
+Compose 2.27, for example on Debian's 2.26), so the helper works on both.
+`up --no-build` is still used to start the service.
 
 Run `maintain.sh` from a file on the host. It detaches its own stdin before
 calling Docker, so wrapping it in a streamed script (`ssh host bash -s < plan.sh`)

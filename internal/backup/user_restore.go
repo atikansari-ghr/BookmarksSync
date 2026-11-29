@@ -21,6 +21,21 @@ import (
 // overrides from a verified full archive into an existing instance. Authentication,
 // sessions, shares, system policy, and other users are never imported.
 func RestoreUser(ctx context.Context, archivePath string, live *database.DB, username string) (bool, error) {
+	imported, _, err := RestoreUserWithReport(ctx, archivePath, live, username)
+	return imported, err
+}
+
+// RestoreUserWithReport is RestoreUser that also restores the user's keyword shortcuts
+// and reports them: bookmark shortcuts are rebound to the restored records by URL,
+// aliases the user already uses are listed as conflicts and never overwritten, and
+// shortcuts that cannot be restored are listed as skipped.
+func RestoreUserWithReport(ctx context.Context, archivePath string, live *database.DB, username string) (bool, bookmarks.ShortcutRestoreReport, error) {
+	report := bookmarks.ShortcutRestoreReport{Conflicts: []string{}, Skipped: []string{}}
+	imported, err := restoreUser(ctx, archivePath, live, username, &report)
+	return imported, report, err
+}
+
+func restoreUser(ctx context.Context, archivePath string, live *database.DB, username string, report *bookmarks.ShortcutRestoreReport) (bool, error) {
 	if archivePath == "" || live == nil || username == "" {
 		return false, errors.New("user recovery requires an archive, live database, and username")
 	}
@@ -65,6 +80,10 @@ func RestoreUser(ctx context.Context, archivePath string, live *database.DB, use
 		return false, err
 	}
 	barTree, otherTree := toImportNodes(barExport), toImportNodes(otherExport)
+	shortcuts, unexportable, err := sourceBookmarks.ExportShortcuts(ctx, sourceUserID)
+	if err != nil {
+		return false, err
+	}
 	sourceSettings, err := readExplicitSettings(ctx, source.SQL(), sourceUserID)
 	if err != nil {
 		return false, err
@@ -101,9 +120,13 @@ func RestoreUser(ctx context.Context, archivePath string, live *database.DB, use
 	}
 	importScope := targetScope
 	importScope.Actor = targetUser.ID
-	imported, err := targetBookmarks.MergeUserRestore(ctx, importScope, archiveHash, barTree, otherTree)
+	imported, rep, err := targetBookmarks.MergeUserRestoreWithShortcuts(ctx, importScope, archiveHash, barTree, otherTree, shortcuts)
 	if err != nil {
 		return false, err
+	}
+	if imported {
+		rep.Skipped = append(unexportable, rep.Skipped...)
+		*report = rep
 	}
 	if len(changes) > 0 {
 		if _, err := targetIDs.UpdateSettings(ctx, targetUser.ID, changes); err != nil {

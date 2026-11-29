@@ -241,6 +241,33 @@ func (s *Service) SendVerification(ctx context.Context, channel, destination, co
 	}
 }
 
+// EmailConfigured reports whether account emails (invitations) can be sent.
+func (s *Service) EmailConfigured() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.cfg.SMTP.Host != "" && s.cfg.SMTP.From != ""
+}
+
+// SendInvitation emails an account invitation link. The link carries the token in
+// its fragment, which browsers never send to the server or in Referer headers. The
+// message never contains a password.
+func (s *Service) SendInvitation(ctx context.Context, destination, link string, expiresAt time.Time) error {
+	s.mu.RLock()
+	cfg := s.cfg
+	s.mu.RUnlock()
+	if cfg.SMTP.Host == "" || cfg.SMTP.From == "" {
+		return errors.New("email is not configured")
+	}
+	if strings.ContainsAny(destination+link, "\r\n") {
+		return errors.New("invitation message is invalid")
+	}
+	body := "An administrator created a BookmarksSync account for you.\n\n" +
+		"Open this link to choose your password and activate the account:\n" + link + "\n\n" +
+		"The link can be used once and expires " + expiresAt.UTC().Format(time.RFC1123) + ".\n" +
+		"If you did not expect this invitation, ignore this message."
+	return s.smtpSender(ctx, cfg.SMTP, destination, "Your BookmarksSync invitation", body)
+}
+
 // SendNotice sends one of the fixed, generic user notices. Event details supplied
 // by request handlers are intentionally not accepted here.
 func (s *Service) SendNotice(ctx context.Context, channel, destination, category string, occurredAt time.Time) error {

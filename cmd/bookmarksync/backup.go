@@ -8,8 +8,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/atikansari-ghr/BookmarksSync/internal/backup"
+	"github.com/atikansari-ghr/BookmarksSync/internal/bookmarks"
 	"github.com/atikansari-ghr/BookmarksSync/internal/config"
 	"github.com/atikansari-ghr/BookmarksSync/internal/database"
 	"github.com/atikansari-ghr/BookmarksSync/internal/version"
@@ -138,9 +140,10 @@ func backupCommand(ctx context.Context, args []string, stdout, stderr io.Writer)
 		}
 		defer db.Close()
 		var imported bool
+		var report bookmarks.ShortcutRestoreReport
 		err = withPlainArchive(ctx, *archivePath, *keyPath, func(path string) error {
 			var restoreErr error
-			imported, restoreErr = backup.RestoreUser(ctx, path, db, *username)
+			imported, report, restoreErr = backup.RestoreUserWithReport(ctx, path, db, *username)
 			return restoreErr
 		})
 		if err != nil {
@@ -149,6 +152,13 @@ func backupCommand(ctx context.Context, args []string, stdout, stderr io.Writer)
 		}
 		if imported {
 			fmt.Fprintf(stdout, "User recovery applied for %s\n", *username)
+			fmt.Fprintf(stdout, "Shortcuts restored: %d\n", report.Restored)
+			if len(report.Conflicts) > 0 {
+				fmt.Fprintf(stdout, "Shortcut aliases already in use (kept existing): %s\n", strings.Join(report.Conflicts, ", "))
+			}
+			if len(report.Skipped) > 0 {
+				fmt.Fprintf(stdout, "Shortcuts not restored (bookmark unavailable or limit reached): %s\n", strings.Join(report.Skipped, ", "))
+			}
 		} else {
 			fmt.Fprintf(stdout, "Bookmark recovery already applied for %s; settings checked\n", *username)
 		}

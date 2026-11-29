@@ -77,6 +77,7 @@ components:
         session: {$ref: '#/components/schemas/Session'}
         recentAuthUntil: {type: string, format: date-time}
         csrfToken: {type: string}
+        passwordChangeRequired: {type: boolean, description: "True for a restricted enrollment session: the account signed in with a temporary password (or must replace one) and every route except session, csrf, logout and enrollment/password answers 403 password_change_required."}
     CSRFResponse:
       type: object
       required: [csrfToken]
@@ -179,20 +180,91 @@ components:
         identities: {type: array, items: {$ref: '#/components/schemas/OIDCIdentity'}}
     User:
       type: object
-      required: [id, username, isAdmin, active, createdAt, lastContactAt]
+      required: [id, username, fullName, email, role, isAdmin, active, state, passwordChangeRequired, temporaryPasswordExpiresAt, createdAt, lastSignInAt, lastContactAt]
       properties:
         id: {type: integer, format: int64}
-        username: {type: string}
+        username: {type: string, description: The single login name; unique without regard to case.}
+        fullName: {type: string, maxLength: 100, description: Display name; not unique. Only administrators can change it.}
+        email: {type: [string, 'null'], description: Verified address, set when an invitation is redeemed.}
+        role: {type: string, enum: [admin, user]}
         isAdmin: {type: boolean}
         active: {type: boolean}
+        state: {type: string, enum: [active, pending, suspended], description: "pending: invited, no password yet (always inactive)."}
+        passwordChangeRequired: {type: boolean, description: A temporary password is outstanding.}
+        temporaryPasswordExpiresAt: {type: [string, 'null'], format: date-time}
         createdAt: {type: string, format: date-time}
+        lastSignInAt: {type: [string, 'null'], format: date-time, description: Last measured interactive sign-in.}
         lastContactAt: {type: [string, 'null'], format: date-time}
+        invitation: {$ref: '#/components/schemas/Invitation'}
+        temporaryPassword: {type: string, description: Returned once, only when the account was created with method temporary.}
+    Invitation:
+      type: object
+      required: [email, state, delivery, createdAt, expiresAt, deliveryAt]
+      properties:
+        email: {type: string}
+        state: {type: string, enum: [open, expired, accepted, superseded, canceled]}
+        delivery: {type: string, enum: [pending, sent, failed], description: Outcome of handing the message to the configured mail server.}
+        createdAt: {type: string, format: date-time}
+        expiresAt: {type: string, format: date-time}
+        deliveryAt: {type: [string, 'null'], format: date-time}
+    InvitationEnvelope:
+      type: object
+      required: [invitation]
+      properties:
+        invitation: {$ref: '#/components/schemas/Invitation'}
+    InvitationResendRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        email: {type: string, description: Corrected address; omit to reuse the latest one.}
+    InvitationPreviewRequest:
+      type: object
+      required: [token]
+      additionalProperties: false
+      properties:
+        token: {type: string}
+    InvitationPreview:
+      type: object
+      required: [username, fullName, email, expiresAt]
+      properties:
+        username: {type: string}
+        fullName: {type: string}
+        email: {type: string}
+        expiresAt: {type: string, format: date-time}
+    InvitationAcceptRequest:
+      type: object
+      required: [token, password]
+      additionalProperties: false
+      properties:
+        token: {type: string}
+        password: {type: string, format: password, minLength: 12}
+    EnrollmentPasswordRequest:
+      type: object
+      required: [newPassword]
+      additionalProperties: false
+      properties:
+        newPassword: {type: string, format: password, minLength: 12}
+    TemporaryPassword:
+      type: object
+      required: [temporaryPassword, expiresAt]
+      properties:
+        temporaryPassword: {type: string, description: Shown once; only its Argon2id hash is stored.}
+        expiresAt: {type: string, format: date-time}
+    ProfileUpdateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        username: {type: string, minLength: 1, maxLength: 64}
+        fullName: {type: string, maxLength: 100}
+        acknowledgeConnectionImpact: {type: boolean, description: "Required to rename an account that has active Floccus connections; otherwise the request answers 409 rename_affects_connections with connectionCount."}
     BasicUser:
       type: object
-      required: [id, username, isAdmin, createdAt]
+      required: [id, username, fullName, email, isAdmin, createdAt]
       properties:
         id: {type: integer, format: int64}
         username: {type: string}
+        fullName: {type: string}
+        email: {type: [string, 'null']}
         isAdmin: {type: boolean}
         createdAt: {type: string, format: date-time}
     SettingsResponse:
@@ -315,9 +387,104 @@ components:
         count: {type: integer, minimum: 0}
     TagList:
       type: object
-      required: [tags]
+      required: [tags, total, page, limit, hasMore]
       properties:
         tags: {type: array, items: {$ref: '#/components/schemas/Tag'}}
+        total: {type: integer, minimum: 0, description: Number of tags matching the filter in the selected scope.}
+        page: {type: integer, minimum: 0}
+        limit: {type: integer, minimum: 0, description: Effective page size; 0 means every match was returned.}
+        hasMore: {type: boolean}
+    TagRenameRequest:
+      type: object
+      required: [from, to]
+      additionalProperties: false
+      properties:
+        from: {type: string, minLength: 1, description: Exact existing tag name (byte-for-byte; case-sensitive).}
+        to: {type: string, minLength: 1, description: New name. Refused with 409 if it already exists in the scope; use merge instead.}
+        preview: {type: boolean, default: false, description: Report the affected count without writing.}
+    TagMergeRequest:
+      type: object
+      required: [sources, target]
+      additionalProperties: false
+      properties:
+        sources: {type: array, minItems: 1, maxItems: 100, items: {type: string, minLength: 1}}
+        target: {type: string, minLength: 1, description: May be new, existing, or one of the sources.}
+        preview: {type: boolean, default: false}
+    TagDeleteRequest:
+      type: object
+      required: [tags]
+      additionalProperties: false
+      properties:
+        tags: {type: array, minItems: 1, maxItems: 100, items: {type: string, minLength: 1}}
+        preview: {type: boolean, default: false}
+    TagAssignRequest:
+      type: object
+      required: [bookmarkIds]
+      additionalProperties: false
+      properties:
+        bookmarkIds: {type: array, minItems: 1, maxItems: 1000, uniqueItems: true, items: {type: integer, format: int64, minimum: 1}}
+        add: {type: array, maxItems: 100, items: {type: string, minLength: 1}}
+        remove: {type: array, maxItems: 100, items: {type: string, minLength: 1}}
+        preview: {type: boolean, default: false}
+    TagChangeResult:
+      type: object
+      required: [affected, preview, scope]
+      properties:
+        affected: {type: integer, minimum: 0, description: Visible bookmarks changed (or that a preview would change).}
+        preview: {type: boolean}
+        scope: {type: string, enum: [private, share]}
+    Shortcut:
+      type: object
+      required: [id, alias, name, kind, available, bookmarkId, template, url, bookmarkTitle, createdAt, updatedAt]
+      properties:
+        id: {type: integer, format: int64}
+        alias: {type: string, pattern: '^[A-Za-z][A-Za-z0-9_-]{0,63}$'}
+        name: {type: string}
+        kind: {type: string, enum: [bookmark, search]}
+        available: {type: boolean, description: For bookmark shortcuts, whether the caller can see the bound bookmark right now. Always true for search shortcuts.}
+        bookmarkId: {type: [integer, 'null'], format: int64, description: Bound bookmark id; null for search shortcuts and purged bookmarks.}
+        template: {type: [string, 'null'], description: 'Search URL template with one {query} placeholder; null for bookmark shortcuts.'}
+        url: {type: [string, 'null'], description: Current URL of an available bookmark shortcut; otherwise null.}
+        bookmarkTitle: {type: [string, 'null']}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    ShortcutList:
+      type: object
+      required: [shortcuts]
+      properties:
+        shortcuts: {type: array, items: {$ref: '#/components/schemas/Shortcut'}}
+    ShortcutCreateRequest:
+      type: object
+      required: [alias, kind]
+      additionalProperties: false
+      properties:
+        alias: {type: string, pattern: '^[A-Za-z][A-Za-z0-9_-]{0,63}$', description: Unique per user, case-insensitively.}
+        name: {type: string, maxLength: 256, description: Defaults to the alias.}
+        kind: {type: string, enum: [bookmark, search]}
+        bookmarkId: {type: integer, format: int64, minimum: 1, description: Required for bookmark shortcuts; must be visible to the caller.}
+        template: {type: string, description: 'Required for search shortcuts. http(s) URL with exactly one {query} placeholder in the path or query string.'}
+    ShortcutUpdateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        alias: {type: string, pattern: '^[A-Za-z][A-Za-z0-9_-]{0,63}$'}
+        name: {type: string, minLength: 1, maxLength: 256}
+        bookmarkId: {type: integer, format: int64, minimum: 1, description: Bookmark shortcuts only.}
+        template: {type: string, description: Search shortcuts only.}
+    ShortcutLaunchRequest:
+      type: object
+      required: [input]
+      additionalProperties: false
+      properties:
+        input: {type: string, description: 'Alias followed by optional query text, e.g. "wiki networking".'}
+    ShortcutLaunch:
+      type: object
+      required: [status, url, queryIgnored, shortcut]
+      properties:
+        status: {type: string, enum: [ok, missing_query, unavailable, unsafe_url]}
+        url: {type: [string, 'null'], description: Destination to open on explicit user action; null unless status is ok. The server never fetches it.}
+        queryIgnored: {type: boolean, description: Text followed a fixed alias and was ignored.}
+        shortcut: {$ref: '#/components/schemas/Shortcut'}
     DuplicateGroup:
       type: object
       required: [url, bookmarks]
@@ -951,12 +1118,16 @@ components:
         mode: {type: string, enum: [view, edit]}
     UserCreateRequest:
       type: object
-      required: [username, password]
+      required: [username]
       additionalProperties: false
+      description: "method password (default) needs password; temporary returns a generated temporaryPassword once; invitation needs email and configured email delivery (409 email_not_configured otherwise, never a silent fallback)."
       properties:
         username: {type: string}
+        fullName: {type: string, maxLength: 100}
         password: {type: string, format: password}
         isAdmin: {type: boolean}
+        method: {type: string, enum: [password, temporary, invitation], default: password}
+        email: {type: string, format: email}
     UserUpdateRequest:
       type: object
       additionalProperties: false
@@ -1155,6 +1326,9 @@ paths:
   /auth/sessions: {get: {operationId: listSessions, security: [{sessionCookie: []}], responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/SessionList'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: List Sessions}}
   /auth/sessions/{id}: {delete: {operationId: revokeSession, security: [{sessionCookie: []}], responses: {"204": {description: No content.}, default: {$ref: '#/components/responses/Error'}}, summary: Revoke Session, parameters: [{name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}]}}
   /auth/reauthenticate: {post: {operationId: reauthenticate, security: [{sessionCookie: []}], requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/ReauthenticateRequest'}}}, required: true}, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/AuthState'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Reauthenticate}}
+  /auth/invitation/inspect: {post: {operationId: inspectInvitation, description: "Read-only preview for the redemption page; never consumes the invitation. Invalid, expired or used tokens answer 404 invitation_invalid.", security: [], requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/InvitationPreviewRequest'}}}, required: true}, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/InvitationPreview'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Inspect Invitation}}
+  /auth/invitation/accept: {post: {operationId: acceptInvitation, description: "Sets the password, activates the account, verifies the invited address and signs in. Single use.", security: [], requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/InvitationAcceptRequest'}}}, required: true}, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/AuthState'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Accept Invitation}}
+  /auth/enrollment/password: {post: {operationId: completeEnrollment, description: "Replaces a temporary password from the restricted enrollment session and returns a fresh ordinary session.", security: [{sessionCookie: []}], requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/EnrollmentPasswordRequest'}}}, required: true}, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/AuthState'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Replace Temporary Password}}
   /auth/login/second-factor: {post: {operationId: completeSecondFactorLogin, security: [], requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/SecondFactorRequest'}}}, required: true}, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/AuthState'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Complete Second Factor Login}}
   /auth/totp: {get: {operationId: totpStatus, security: [{sessionCookie: []}], responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/TOTPStatus'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: TOTP Status}}
   /auth/totp/enroll: {post: {operationId: beginTotpEnrollment, security: [{sessionCookie: []}], x-recent-auth: true, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/TOTPEnrollment'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Begin TOTP Enrollment}}
@@ -1307,7 +1481,19 @@ paths:
     delete: {operationId: deleteFolder, security: [{sessionCookie: []}, {personalToken: []}], x-token-scope: 'bookmarks:write', parameters: [{description: Select a shared folder scope instead of the private collection., in: query, name: share, required: false, schema: {format: int64, minimum: 1, type: integer}}, {name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}], responses: {"204": {description: No content.}, default: {$ref: '#/components/responses/Error'}}, summary: Delete Folder}
   /folders/{folderId}/bookmarks/{id}: {delete: {operationId: removeBookmarkPlacement, security: [{sessionCookie: []}, {personalToken: []}], x-token-scope: 'bookmarks:write', parameters: [{description: Select a shared folder scope instead of the private collection., in: query, name: share, required: false, schema: {format: int64, minimum: 1, type: integer}}, {description: Use -1 only for the selected shared-folder root; private-root placement removal is unsupported. Otherwise provide a positive folder id., name: folderId, in: path, required: true, schema: {type: integer, format: int64, anyOf: [{const: -1}, {minimum: 1}]}}, {name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}], responses: {"204": {description: No content.}, default: {$ref: '#/components/responses/Error'}}, summary: Remove Bookmark Placement}}
   /folders/{id}/order: {put: {operationId: reorderFolderChildren, security: [{sessionCookie: []}, {personalToken: []}], x-token-scope: 'bookmarks:write', requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/ChildOrderRequest'}}}, required: true}, responses: {"204": {description: No content.}, default: {$ref: '#/components/responses/Error'}}, parameters: [{description: Select a shared folder scope instead of the private collection., in: query, name: share, required: false, schema: {format: int64, minimum: 1, type: integer}}, {description: Use -1 for the selected collection root; otherwise provide a positive folder id., name: id, in: path, required: true, schema: {type: integer, format: int64, anyOf: [{const: -1}, {minimum: 1}]}}], summary: Reorder Folder Children}}
-  /tags: {get: {operationId: listTags, security: [{sessionCookie: []}, {personalToken: []}], x-token-scope: 'bookmarks:read', parameters: [{description: Select a shared folder scope instead of the private collection., in: query, name: share, required: false, schema: {format: int64, minimum: 1, type: integer}}], responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/TagList'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: List Tags}}
+  /tags: {get: {operationId: listTags, security: [{sessionCookie: []}, {personalToken: []}], x-token-scope: 'bookmarks:read', description: Tags of the bookmarks visible in the selected scope with distinct visible-bookmark counts, ordered by name. Without limit every match is returned., parameters: [{description: Select a shared folder scope instead of the private collection., in: query, name: share, required: false, schema: {format: int64, minimum: 1, type: integer}}, {in: query, name: q, required: false, description: Case-insensitive substring filter on the tag name., schema: {type: string, maxLength: 256}}, {in: query, name: page, required: false, schema: {type: integer, minimum: 0, default: 0}}, {in: query, name: limit, required: false, description: Page size (clamped to 1000); 0 or absent returns every match., schema: {type: integer, minimum: 0, default: 0}}], responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/TagList'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: List Tags}}
+  /tags/rename: {post: {operationId: renameTag, security: [{sessionCookie: []}, {personalToken: []}], x-token-scope: 'bookmarks:write', description: "Works only on bookmarks visible in the selected scope; hidden records are never counted or changed. Needs edit rights (403 for viewers and read-only tokens, also for previews) and honors Floccus locks (423). All or nothing. Bookmarks are never deleted. Renaming onto a name that already exists in the scope is 409; renaming to the same name or an absent tag affects 0.", parameters: [{description: Select a shared folder scope instead of the private collection., in: query, name: share, required: false, schema: {format: int64, minimum: 1, type: integer}}], requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/TagRenameRequest'}}}, required: true}, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/TagChangeResult'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Rename Tag}}
+  /tags/merge: {post: {operationId: mergeTags, security: [{sessionCookie: []}, {personalToken: []}], x-token-scope: 'bookmarks:write', description: "Works only on bookmarks visible in the selected scope; hidden records are never counted or changed. Needs edit rights (403 for viewers and read-only tokens, also for previews) and honors Floccus locks (423). All or nothing. Bookmarks are never deleted. Every source is replaced by the target.", parameters: [{description: Select a shared folder scope instead of the private collection., in: query, name: share, required: false, schema: {format: int64, minimum: 1, type: integer}}], requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/TagMergeRequest'}}}, required: true}, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/TagChangeResult'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Merge Tags}}
+  /tags/delete: {post: {operationId: deleteTags, security: [{sessionCookie: []}, {personalToken: []}], x-token-scope: 'bookmarks:write', description: "Works only on bookmarks visible in the selected scope; hidden records are never counted or changed. Needs edit rights (403 for viewers and read-only tokens, also for previews) and honors Floccus locks (423). All or nothing. Bookmarks are never deleted. Removes the tags from every visible bookmark.", parameters: [{description: Select a shared folder scope instead of the private collection., in: query, name: share, required: false, schema: {format: int64, minimum: 1, type: integer}}], requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/TagDeleteRequest'}}}, required: true}, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/TagChangeResult'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Delete Tags}}
+  /tags/assign: {post: {operationId: assignTags, security: [{sessionCookie: []}, {personalToken: []}], x-token-scope: 'bookmarks:write', description: "Works only on bookmarks visible in the selected scope; hidden records are never counted or changed. Needs edit rights (403 for viewers and read-only tokens, also for previews) and honors Floccus locks (423). All or nothing. Bookmarks are never deleted. Adds and removes tags on the listed bookmarks; any invisible id is 404 and nothing changes. affected counts bookmarks whose tags actually change.", parameters: [{description: Select a shared folder scope instead of the private collection., in: query, name: share, required: false, schema: {format: int64, minimum: 1, type: integer}}], requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/TagAssignRequest'}}}, required: true}, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/TagChangeResult'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Assign Tags}}
+  /shortcuts:
+    get: {operationId: listShortcuts, security: [{sessionCookie: []}, {personalToken: []}], x-token-scope: 'bookmarks:read', description: "The caller's personal keyword shortcuts, by alias. Access to each bound bookmark is re-checked now; an unavailable shortcut carries no URL or title.", parameters: [{in: query, name: q, required: false, description: Case-insensitive substring filter on alias or name., schema: {type: string, maxLength: 256}}], responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/ShortcutList'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: List Shortcuts}
+    post: {operationId: createShortcut, security: [{sessionCookie: []}, {personalToken: []}], x-token-scope: 'bookmarks:write', description: "Creates a personal shortcut. A bookmark shortcut binds to a bookmark the caller can see now (else 404); an alias the caller already uses, in any case, is 409. Shortcuts never change bookmarks or sync state.", requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/ShortcutCreateRequest'}}}, required: true}, responses: {"201": {content: {application/json: {schema: {$ref: '#/components/schemas/Shortcut'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Create Shortcut}
+  /shortcuts/launch: {post: {operationId: launchShortcut, security: [{sessionCookie: []}, {personalToken: []}], x-token-scope: 'bookmarks:read', description: "Resolves an explicit launch of 'alias [query]'. Returns the destination for the client to open; the server never fetches it. Unknown aliases are 404.", requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/ShortcutLaunchRequest'}}}, required: true}, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/ShortcutLaunch'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Launch Shortcut}}
+  /shortcuts/{id}:
+    get: {operationId: getShortcut, security: [{sessionCookie: []}, {personalToken: []}], x-token-scope: 'bookmarks:read', parameters: [{name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}], responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/Shortcut'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Get Shortcut}
+    patch: {operationId: updateShortcut, security: [{sessionCookie: []}, {personalToken: []}], x-token-scope: 'bookmarks:write', description: The kind cannot change. Rebinding needs a bookmark the caller can see now., parameters: [{name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}], requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/ShortcutUpdateRequest'}}}, required: true}, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/Shortcut'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Update Shortcut}
+    delete: {operationId: deleteShortcut, security: [{sessionCookie: []}, {personalToken: []}], x-token-scope: 'bookmarks:write', description: Deletes the shortcut only; the bookmark is untouched., parameters: [{name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}], responses: {"204": {description: No content.}, default: {$ref: '#/components/responses/Error'}}, summary: Delete Shortcut}
   /duplicates:
     get:
       operationId: listDuplicates
@@ -1360,7 +1546,7 @@ paths:
   /admin/users:
     get:
       operationId: adminListUsers
-      description: "Returns paginated account metadata and aggregate bookmark counts. Supports page (zero-based) and limit (default 50, maximum 200)."
+      description: "Returns paginated account metadata and aggregate bookmark counts. Supports page (zero-based), limit (default 50, maximum 200), q (login name, full name or email substring), role and state filters. Pending accounts include their latest invitation."
       security: [{sessionCookie: []}]
       x-admin-required: true
       responses:
@@ -1391,12 +1577,20 @@ paths:
             format: int64
             minimum: 1
             type: integer
+        - {in: query, name: q, required: false, schema: {type: string, maxLength: 128}}
+        - {in: query, name: role, required: false, schema: {type: string, enum: [admin, user]}}
+        - {in: query, name: state, required: false, schema: {type: string, enum: [active, pending, suspended]}}
       summary: Admin List Users
     post: {operationId: adminCreateUser, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/UserCreateRequest'}}}, required: true}, responses: {"201": {content: {application/json: {schema: {$ref: '#/components/schemas/User'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Admin Create User}
   /admin/users/{id}:
     patch: {operationId: adminUpdateUser, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/UserUpdateRequest'}}}, required: true}, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/User'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Admin Update User, parameters: [{name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}]}
   /admin/users/{id}/password-reset: {post: {operationId: adminResetPassword, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/PasswordResetRequest'}}}, required: true}, responses: {"204": {description: No content.}, default: {$ref: '#/components/responses/Error'}}, summary: Admin Reset Password, parameters: [{name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}]}}
   /admin/users/{id}/factor-reset: {post: {operationId: adminResetFactors, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/FactorResetRequest'}}}, required: true}, responses: {"204": {description: No content.}, default: {$ref: '#/components/responses/Error'}}, summary: Admin Reset Factors, parameters: [{name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}]}}
+  /admin/users/{id}/temporary-password: {post: {operationId: adminIssueTemporaryPassword, description: "Generates a temporary password (shown once, expires in 48 hours). Activates a pending account; a suspended account stays suspended. Revokes sessions and personal API tokens; Floccus connections are kept.", security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/TemporaryPassword'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Admin Issue Temporary Password, parameters: [{name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}]}}
+  /admin/users/{id}/invitation:
+    post: {operationId: adminResendInvitation, description: "Supersedes earlier links of a pending account and emails a new single-use link.", security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/InvitationResendRequest'}}}, required: true}, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/InvitationEnvelope'}}}, description: Delivery attempted; see invitation.delivery.}, default: {$ref: '#/components/responses/Error'}}, summary: Admin Resend Invitation, parameters: [{name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}]}
+    delete: {operationId: adminCancelInvitation, description: "Closes the open invitation; the account stays pending.", security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, responses: {"204": {description: No content.}, default: {$ref: '#/components/responses/Error'}}, summary: Admin Cancel Invitation, parameters: [{name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}]}
+  /admin/users/{id}/profile: {patch: {operationId: adminUpdateProfile, description: "Changes login name and/or full name. Ids, bookmarks, shares, credentials, passkeys and OIDC links are kept; Floccus profiles must be edited to the new login name.", security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/ProfileUpdateRequest'}}}, required: true}, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/User'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Admin Update Profile, parameters: [{name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}]}}
   /admin/users/{id}/connections: {get: {operationId: adminListConnections, security: [{sessionCookie: []}], x-admin-required: true, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/ConnectionList'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Admin List Connections, parameters: [{name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}]}}
   /admin/users/{id}/connections/{cid}: {delete: {operationId: adminRevokeConnection, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, responses: {"204": {description: No content.}, default: {$ref: '#/components/responses/Error'}}, summary: Admin Revoke Connection, parameters: [{name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}, {name: cid, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}]}}
   /admin/system: {get: {operationId: adminSystemInfo, security: [{sessionCookie: []}], x-admin-required: true, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/AdminSystem'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Admin System Info}}

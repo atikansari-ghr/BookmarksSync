@@ -25,26 +25,42 @@ var ErrLastAdmin = errors.New("the last active administrator cannot be deactivat
 // UserInfo is a user with account metadata (never secrets).
 type UserInfo struct {
 	User
-	CreatedAt     time.Time
-	LastContactAt time.Time
+	FullName string
+	// Email is set only once an invitation was redeemed (verified address).
+	Email                  string
+	State                  AccountState
+	PasswordChangeRequired bool
+	PasswordExpiresAt      time.Time // zero unless a temporary password is outstanding
+	CreatedAt              time.Time
+	LastContactAt          time.Time
+	LastSignInAt           time.Time
 }
 
 func scanUserInfo(sc interface{ Scan(...any) error }) (UserInfo, error) {
 	var u UserInfo
-	var admin, active int
+	var admin, active, pending, mustChange int
 	var created int64
-	var lastContact sql.NullInt64
-	if err := sc.Scan(&u.ID, &u.Username, &admin, &active, &created, &lastContact); err != nil {
+	var email sql.NullString
+	var lastContact, lastSignIn, pwExpires sql.NullInt64
+	if err := sc.Scan(&u.ID, &u.Username, &admin, &active, &created, &u.FullName, &email, &pending, &mustChange, &pwExpires, &lastSignIn, &lastContact); err != nil {
 		return UserInfo{}, err
 	}
 	u.IsAdmin, u.Active, u.CreatedAt = admin == 1, active == 1, time.UnixMilli(created).UTC()
+	u.Email, u.State, u.PasswordChangeRequired = email.String, accountState(active == 1, pending == 1), mustChange == 1
 	if lastContact.Valid {
 		u.LastContactAt = time.UnixMilli(lastContact.Int64).UTC()
+	}
+	if lastSignIn.Valid {
+		u.LastSignInAt = time.UnixMilli(lastSignIn.Int64).UTC()
+	}
+	if pwExpires.Valid && u.PasswordChangeRequired {
+		u.PasswordExpiresAt = time.UnixMilli(pwExpires.Int64).UTC()
 	}
 	return u, nil
 }
 
 const userInfoCols = `id, username, is_admin, active, created_at,
+	full_name, email, pending, password_must_change, password_expires_at, last_sign_in_at,
 	(SELECT MAX(activity) FROM (
 		SELECT last_seen_at AS activity FROM web_sessions WHERE user_id = users.id
 		UNION ALL SELECT last_used_at FROM api_tokens WHERE user_id = users.id
@@ -135,6 +151,15 @@ func (s *Service) UpdateUser(ctx context.Context, userID int64, active, admin *b
 	before, err := s.userByID(ctx, tx, userID)
 	if err != nil {
 		return User{}, err
+	}
+	if active != nil && *active {
+		// A pending account has no password: it is activated only by redeeming its
+		// invitation or by an explicit temporary password.
+		if err := requirePendingTx(ctx, tx, userID); err == nil {
+			return User{}, ErrPending
+		} else if !errors.Is(err, ErrNotPending) {
+			return User{}, err
+		}
 	}
 	if admin != nil {
 		if _, err := tx.ExecContext(ctx, `UPDATE users SET is_admin = ? WHERE id = ?`, b2i(*admin), userID); err != nil {
@@ -228,7 +253,13 @@ func (s *Service) ResetPassword(ctx context.Context, userID int64, newPassword s
 		return err
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ? WHERE id = ?`, hash, userID)
+	if err := requirePendingTx(ctx, tx, userID); err == nil {
+		return ErrPending
+	} else if !errors.Is(err, ErrNotPending) {
+		return err
+	}
+	// An administrator-chosen password replaces any outstanding temporary password.
+	res, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?, password_must_change = 0, password_expires_at = NULL WHERE id = ?`, hash, userID)
 	if err != nil {
 		return err
 	}
@@ -585,6 +616,8 @@ var adminActivityTargets = map[string]map[string]bool{
 	"backup_destination_created": {"backup_destination": true}, "backup_destination_updated": {"backup_destination": true},
 	"backup_destination_deleted": {"backup_destination": true},
 	"software_update_approved":   {"system": true},
+	"user_invited":               {"user": true}, "invitation_resent": {"user": true}, "invitation_canceled": {"user": true},
+	"temporary_password_issued": {"user": true}, "profile_updated": {"user": true},
 }
 
 // RecordAdminActivity stores only a fixed action code and numeric target identifiers.
