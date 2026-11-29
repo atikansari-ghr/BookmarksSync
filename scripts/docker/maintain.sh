@@ -39,14 +39,16 @@ lock_operations() {
   exec 9> "$base/.tools/docker-maintenance.lock"
   flock -n 9 || fail 'another maintenance command is running for this deployment'
 }
-# One-off maintenance container on an exact, already-present image. Installed
-# Compose has no `run --no-build`, and `--pull never` alone still builds a
-# missing image from the service's build section, so require it locally first.
+# One-off maintenance container on an exact, already-present image. Compose
+# `run` has no `--no-build`, Compose before 2.27 also has no `run --pull`, and
+# `--pull never` would still build a missing image from the service's build
+# section anyway. Requiring the image locally first means the default
+# "missing" pull policy neither pulls nor builds, on every supported Compose.
 run_image() {
   local selected=$1
   shift
   docker image inspect --format '{{.Id}}' "$selected" >/dev/null 2>&1 || fail 'selected image is not present locally; refusing to build or pull it'
-  BOOKMARKSYNC_IMAGE="$selected" "${compose[@]}" run --rm --no-deps --pull never -T "$@"
+  BOOKMARKSYNC_IMAGE="$selected" "${compose[@]}" run --rm --no-deps -T "$@"
 }
 resume=false
 recover() {
