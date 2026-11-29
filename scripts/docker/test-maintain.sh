@@ -12,8 +12,10 @@ printf '%s image=%s\n' "$*" "${BOOKMARKSYNC_IMAGE:-}" >> "$DOCKER_LOG"
 # stdin would let `compose run` swallow the rest of a streamed operator script.
 if IFS= read -r -t 1 leaked; then printf 'STDIN-LEAK %s\n' "$leaked" >> "$DOCKER_LOG"; fi
 if [[ " $* " = *' compose '*' run '* ]]; then
+  # Flags missing from `compose run` on supported Compose releases (2.26 has
+  # neither); the local-image check replaces them.
   [[ " $* " != *' --no-build '* ]] || { echo 'unknown flag: --no-build' >&2; exit 1; }
-  [[ " $* " = *' --pull never '* ]] || { echo 'one-off container may pull' >> "$DOCKER_LOG"; exit 1; }
+  [[ " $* " != *' --pull '* && " $* " != *' --pull='* ]] || { echo 'unknown flag: --pull' >&2; echo 'unsupported run flag' >> "$DOCKER_LOG"; exit 1; }
   [[ " $* " != *'restore-volume.sh:'* ]] || { echo 'helper bind mount' >> "$DOCKER_LOG"; exit 1; }
 fi
 case "$*" in
@@ -119,5 +121,5 @@ grep -q 'start bookmarksync' "$tmp/log"
 if FAKE_MISSING_IMAGE=1 bash "$helper" backup "$tmp/backups"; then exit 1; fi
 if grep -q ' run ' "$tmp/log"; then exit 1; fi
 grep -q 'start bookmarksync' "$tmp/log"
-if grep -q 'STDIN-LEAK\|helper bind mount\|may pull' "$tmp/log"; then exit 1; fi
-printf 'PASS: Compose-compatible one-off runs without pulls, inline restore helper, isolated stdin, safe arguments/targets, stopped verified backup, secret-safe diagnostics, attested digest upgrade, readiness failure rollback, exact snapshot rollback, failure restart and retained volumes\n'
+if grep -q 'STDIN-LEAK\|helper bind mount\|unsupported run flag' "$tmp/log"; then exit 1; fi
+printf 'PASS: Compose 2.26-compatible one-off runs on present images only, inline restore helper, isolated stdin, safe arguments/targets, stopped verified backup, secret-safe diagnostics, attested digest upgrade, readiness failure rollback, exact snapshot rollback, failure restart and retained volumes\n'
