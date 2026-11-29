@@ -8,7 +8,7 @@ import { BookmarkLogo } from './icons'
  * The signed-in workspace frame: session bootstrap (a signed-out visitor is sent to
  * sign-in before any data request is made), workspace navigation, and the footer.
  */
-export function Workspace({ current, title, subtitle, children }: { current: 'dashboard' | 'bookmarks' | 'duplicates' | 'admin'; title: string; subtitle: string; children: ReactNode }) {
+export function Workspace({ current, title, subtitle, children }: { current: 'dashboard' | 'bookmarks' | 'tags' | 'shortcuts' | 'duplicates' | 'admin'; title: string; subtitle: string; children: ReactNode }) {
   const { client, navigate, session, setSession } = useApp()
   const [ready, setReady] = useState(session !== null)
   const [failed, setFailed] = useState(false)
@@ -83,6 +83,8 @@ export function Workspace({ current, title, subtitle, children }: { current: 'da
         <nav aria-label="Workspace">
           {link('/dashboard', 'dashboard', 'Dashboard')}
           {link('/bookmarks', 'bookmarks', 'My Bookmarks')}
+          {link('/tags', 'tags', 'Tags')}
+          {link('/shortcuts', 'shortcuts', 'Shortcuts')}
           {link('/duplicates', 'duplicates', 'Duplicates')}
           {link('/auth/security', null, 'Account security')}
           {session.user.isAdmin && link('/admin', 'admin', 'Administration')}

@@ -15,7 +15,8 @@ export const TOOLS_DIR = path.join(REPO_ROOT, '.tools')
 export const PROFILES_ROOT = path.join(TOOLS_DIR, 'browser-profiles')
 export const RESULTS_DIR = path.join(TOOLS_DIR, 'browser-results')
 export const EXTENSION_DIR = path.resolve(process.env.BH_EXTENSION_DIR || path.join(TOOLS_DIR, 'floccus-5.13.0-chrome'))
-export const EXPECTED_EXTENSION_VERSION = '5.13.0'
+// BH_FLOCCUS_VERSION lets an experiment run another official build (default stays pinned).
+export const EXPECTED_EXTENSION_VERSION = process.env.BH_FLOCCUS_VERSION || '5.13.0'
 const PROFILE_MARKER = '.bookmarksync-harness-profile'
 
 process.env.PLAYWRIGHT_BROWSERS_PATH ||= path.join(TOOLS_DIR, 'pw-browsers')

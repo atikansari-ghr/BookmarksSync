@@ -7,6 +7,7 @@
 package floccus
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -33,7 +34,17 @@ type Adapter struct {
 	log        *slog.Logger
 	routes     []route
 	syncErrors atomic.Uint64
+	failures   FailureRecorder
 }
+
+// FailureRecorder receives rejected app-credential sign-ins (a Basic credential was
+// presented and did not verify) for address blocking and the security audit.
+type FailureRecorder interface {
+	RecordFailure(ctx context.Context, r *http.Request, method string)
+}
+
+// SetFailureRecorder installs f; call it before serving.
+func (a *Adapter) SetFailureRecorder(f FailureRecorder) { a.failures = f }
 
 // SyncErrors returns the process-lifetime number of failed synchronization requests
 // that ended in a server error. Client errors and expected lock conflicts are excluded.
@@ -89,6 +100,9 @@ func (a *Adapter) serve(w http.ResponseWriter, r *http.Request) {
 	p, err := a.ids.Authenticate(r.Context(), user, secret)
 	if err != nil {
 		if errors.Is(err, identity.ErrUnauthorized) {
+			if a.failures != nil {
+				a.failures.RecordFailure(r.Context(), r, "app_credential")
+			}
 			a.unauthorized(sw)
 		} else {
 			a.internal(sw, err)

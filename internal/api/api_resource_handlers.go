@@ -120,28 +120,6 @@ func (a *API) serveFolders(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
-func (a *API) serveTags(w http.ResponseWriter, r *http.Request) bool {
-	if r.URL.Path != "/api/v1/tags" {
-		return false
-	}
-	sc, err := a.scope(r, false)
-	if err != nil {
-		writeDomainError(w, err)
-		return true
-	}
-	tags, err := a.bm.ListTags(r.Context(), sc)
-	if err != nil {
-		writeDomainError(w, err)
-		return true
-	}
-	out := make([]map[string]any, 0, len(tags))
-	for _, t := range tags {
-		out = append(out, map[string]any{"name": t.Name, "count": t.Count})
-	}
-	writeJSON(w, 200, map[string]any{"tags": out})
-	return true
-}
-
 func (a *API) serveDuplicates(w http.ResponseWriter, r *http.Request) bool {
 	if r.URL.Path != "/api/v1/duplicates" {
 		return false

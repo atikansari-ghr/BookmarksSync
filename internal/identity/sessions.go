@@ -27,7 +27,13 @@ type Session struct {
 	LastSeenAt      time.Time
 	AuthenticatedAt time.Time // last authentication or reauthentication
 	ExpiresAt       time.Time // absolute expiry; never extended
+	// Restricted marks an enrollment session of an account that must replace its
+	// temporary password: it may only read its own state, sign out and set a password.
+	Restricted bool
 }
+
+// EnrollmentSessionTimeout is the absolute lifetime of a restricted enrollment session.
+const EnrollmentSessionTimeout = 30 * time.Minute
 
 // newOpaqueSecret returns 256 bits of cryptographic randomness, base64url-encoded.
 func newOpaqueSecret() (string, error) {
@@ -92,6 +98,10 @@ func (s *Service) issued(ctx context.Context, res sql.Result, err error, userID 
 // CreateSession starts a new web session for an active user and returns the opaque
 // secret once. Only the SHA-256 of the secret is stored. label is a display hint (for
 // example a user-agent summary); it is truncated and made valid UTF-8.
+//
+// A user who must replace a temporary password gets a restricted enrollment session
+// with a short absolute lifetime instead. The restriction is read from the account in
+// the issuing statement itself, so it cannot race an administrator's reset.
 func (s *Service) CreateSession(ctx context.Context, userID int64, label string) (Session, string, error) {
 	secret, err := newOpaqueSecret()
 	if err != nil {
@@ -103,15 +113,31 @@ func (s *Service) CreateSession(ctx context.Context, userID int64, label string)
 		CreatedAt: msTime(now), LastSeenAt: msTime(now), AuthenticatedAt: msTime(now),
 		ExpiresAt: msTime(now.Add(SessionAbsoluteTimeout)),
 	}
+	restrictedExpiry := msTime(now.Add(EnrollmentSessionTimeout))
 	s.runBeforeIssue(ctx)
-	res, err := s.db.ExecContext(ctx, `INSERT INTO web_sessions
-		(user_id, secret_hash, label, created_at, last_seen_at, authenticated_at, expires_at)
-		SELECT ?, ?, ?, ?, ?, ?, ? WHERE `+activeUserSQL,
-		userID, hashSecret(secret), sess.Label, now.UnixMilli(), now.UnixMilli(), now.UnixMilli(), sess.ExpiresAt.UnixMilli(), userID)
-	if err := s.issued(ctx, res, err, userID); err != nil {
+	var restricted int
+	err = s.db.QueryRowContext(ctx, `INSERT INTO web_sessions
+		(user_id, secret_hash, label, created_at, last_seen_at, authenticated_at, expires_at, restricted)
+		SELECT ?1, ?2, ?3, ?4, ?4, ?4, CASE WHEN u.password_must_change = 1 THEN ?6 ELSE ?5 END, u.password_must_change
+		FROM users u WHERE u.id = ?1 AND u.active = 1
+		RETURNING id, restricted`,
+		userID, hashSecret(secret), sess.Label, now.UnixMilli(), sess.ExpiresAt.UnixMilli(), restrictedExpiry.UnixMilli()).
+		Scan(&sess.ID, &restricted)
+	if errors.Is(err, sql.ErrNoRows) {
+		if err := requireActiveUser(ctx, s.db, userID); err != nil {
+			return Session{}, "", err
+		}
+		return Session{}, "", fmt.Errorf("%w: user is inactive", ErrInvalid)
+	}
+	if err != nil {
 		return Session{}, "", err
 	}
-	sess.ID, _ = res.LastInsertId()
+	if restricted == 1 {
+		sess.Restricted, sess.ExpiresAt = true, restrictedExpiry
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE users SET last_sign_in_at = ? WHERE id = ?`, now.UnixMilli(), userID); err != nil {
+		return Session{}, "", err
+	}
 	return sess, secret, nil
 }
 
@@ -120,14 +146,16 @@ func (s *Service) CreateSession(ctx context.Context, userID int64, label string)
 const liveSessionSQL = `ws.revoked_at IS NULL AND ws.expires_at > ?1 AND ws.last_seen_at > ?1 - ?2
 	AND EXISTS (SELECT 1 FROM users u WHERE u.id = ws.user_id AND u.active = 1)`
 
-const sessionCols = `ws.id, ws.user_id, ws.label, ws.created_at, ws.last_seen_at, ws.authenticated_at, ws.expires_at`
+const sessionCols = `ws.id, ws.user_id, ws.label, ws.created_at, ws.last_seen_at, ws.authenticated_at, ws.expires_at, ws.restricted`
 
 func scanSession(sc interface{ Scan(...any) error }) (Session, error) {
 	var ss Session
 	var created, seen, authed, expires int64
-	if err := sc.Scan(&ss.ID, &ss.UserID, &ss.Label, &created, &seen, &authed, &expires); err != nil {
+	var restricted int
+	if err := sc.Scan(&ss.ID, &ss.UserID, &ss.Label, &created, &seen, &authed, &expires, &restricted); err != nil {
 		return Session{}, err
 	}
+	ss.Restricted = restricted == 1
 	ss.CreatedAt, ss.LastSeenAt = time.UnixMilli(created).UTC(), time.UnixMilli(seen).UTC()
 	ss.AuthenticatedAt, ss.ExpiresAt = time.UnixMilli(authed).UTC(), time.UnixMilli(expires).UTC()
 	return ss, nil
@@ -149,7 +177,9 @@ func (s *Service) ResolveSession(ctx context.Context, secret string) (Session, U
 		now, SessionIdleTimeout.Milliseconds(), hashSecret(secret))
 	var sess Session
 	var created, seen, authed, expires int64
-	err := row.Scan(&sess.ID, &sess.UserID, &sess.Label, &created, &seen, &authed, &expires, &u.Username, &admin)
+	var restricted int
+	err := row.Scan(&sess.ID, &sess.UserID, &sess.Label, &created, &seen, &authed, &expires, &restricted, &u.Username, &admin)
+	sess.Restricted = restricted == 1
 	if errors.Is(err, sql.ErrNoRows) {
 		return Session{}, User{}, ErrUnauthorized
 	}

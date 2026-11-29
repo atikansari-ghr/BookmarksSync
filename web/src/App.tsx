@@ -3,6 +3,8 @@ import { ApiError, Client, tooMany, type PublicPresentation, type SessionState }
 import { AppContext, useApp as useAppFromProvider, type AppContextValue } from './context'
 import { Dialog } from './components/Dialog'
 import { DuplicatesPage } from './pages/DuplicatesPage'
+import { ShortcutsPage } from './pages/ShortcutsPage'
+import { TagsPage } from './pages/TagsPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { AdminPage } from './pages/AdminPage'
 import { LoginPage } from './pages/LoginPage'
@@ -138,6 +140,12 @@ export function App() {
       break
     case '/duplicates':
       page = <DuplicatesPage />
+      break
+    case '/tags':
+      page = <TagsPage />
+      break
+    case '/shortcuts':
+      page = <ShortcutsPage />
       break
     default:
       page = <LoginPage />

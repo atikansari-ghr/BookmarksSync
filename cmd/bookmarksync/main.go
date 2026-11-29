@@ -28,6 +28,7 @@ import (
 	"github.com/atikansari-ghr/BookmarksSync/internal/linkcheck"
 	"github.com/atikansari-ghr/BookmarksSync/internal/network"
 	"github.com/atikansari-ghr/BookmarksSync/internal/notifications"
+	"github.com/atikansari-ghr/BookmarksSync/internal/security"
 	"github.com/atikansari-ghr/BookmarksSync/internal/server"
 	"github.com/atikansari-ghr/BookmarksSync/internal/siteicons"
 	"github.com/atikansari-ghr/BookmarksSync/internal/updates"
@@ -236,8 +237,20 @@ func serve(ctx context.Context, args []string, stderr io.Writer, getenv func(str
 			return network.PolicyFromSettings(settings)
 		},
 	}
+	// Abuse protection, security audit and traffic aggregates. Blocks apply to every
+	// route, including management networks; CLI "network unblock" is the recovery path.
+	protection, err := security.New(ctx, db.SQL(), security.Options{Logger: log, Lookup: countryLookup, TrustedProxies: cfg.TrustedProxies})
+	if err != nil {
+		_ = ln.Close()
+		return err
+	}
+	protectionCtx, stopProtection := context.WithCancel(context.WithoutCancel(ctx))
+	protectionDone := make(chan struct{})
+	go func() { defer close(protectionDone); protection.Run(protectionCtx) }()
+	defer func() { stopProtection(); <-protectionDone }() // final flush before the database closes
 	bm := bookmarks.New(db.SQL())
 	adapter := floccus.New(ids, bm, log)
+	adapter.SetFailureRecorder(protection)
 	register := []func(server.Registrar){adapter.Register}
 	if cfg.PublicOrigin != "" {
 		userNotificationService := notifications.NewUserService(db.SQL(), notificationService, nil)
@@ -248,7 +261,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, getenv func(str
 			log.Info("OpenID Connect provider enabled", "provider", p.ID, "callback", cfg.PublicOrigin+"/api/v1/auth/oidc/"+p.ID+"/callback")
 		}
 		authH, err := auth.New(auth.Options{Identity: ids, Factors: ids, PublicOrigin: cfg.PublicOrigin, Logger: log, OnSecurityChange: func(userID int64) { userNotificationService.QueueAlert(userID, "security") },
-			OIDC: auth.OIDCOptions{Providers: providers, Store: ids}})
+			Logins: protection, OIDC: auth.OIDCOptions{Providers: providers, Store: ids}})
 		if err != nil {
 			_ = ln.Close()
 			return err
@@ -283,7 +296,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, getenv func(str
 			updateApply = hostUpdater.Start
 			log.Info("host update approvals enabled")
 		}
-		apiH, err := api.New(api.Options{Auth: authH, Identity: ids, Bookmarks: bm, LinkChecks: lc, SiteIcons: siteIcons, Backups: backupAPI{manager: backupManager}, Notifications: notificationService, NotificationUsers: userNotificationService, UpdateCatalog: updateCatalog.List, UpdateApply: updateApply, AssetMu: assetMu, Logger: log, Health: health.New(cfg.DataDir), Readiness: db, SyncErrors: adapter.SyncErrors, AssetDir: filepath.Join(cfg.DataDir, "branding"),
+		apiH, err := api.New(api.Options{Auth: authH, Identity: ids, Bookmarks: bm, LinkChecks: lc, SiteIcons: siteIcons, Backups: backupAPI{manager: backupManager}, Notifications: notificationService, NotificationUsers: userNotificationService, UpdateCatalog: updateCatalog.List, UpdateApply: updateApply, AssetMu: assetMu, Logger: log, Health: health.New(cfg.DataDir), Readiness: db, SyncErrors: adapter.SyncErrors, AssetDir: filepath.Join(cfg.DataDir, "branding"), Security: protection,
 			System: api.SystemInfo{Version: version.Current().Version, Commit: version.Current().Commit, PublicOrigin: cfg.PublicOrigin,
 				PasskeysEnabled: passkeysEnabled, OIDCProviders: configuredOIDCNames(cfg.OIDCProviders),
 				GeoIPAvailable: geoDB.Available(), GeoIPBuildTime: geoBuildTime(geoDB), GeoIPStatus: func() (bool, time.Time) { return geoDB.Available(), geoDB.BuildTime() }, TrustedProxyCount: len(cfg.TrustedProxies)}})
@@ -320,6 +333,8 @@ func serve(ctx context.Context, args []string, stderr io.Writer, getenv func(str
 		Ready:         db,
 		BodyLimit:     api.BodyLimit,
 		NetworkAccess: networkGate,
+		Protect:       protection.Enforce,
+		Observe:       protection.Observe,
 		Register: func(r server.Registrar) {
 			for _, reg := range register {
 				reg(r)

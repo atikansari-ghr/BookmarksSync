@@ -75,6 +75,32 @@ type Options struct {
 	OIDCBeginLimits Limits
 	// OnSecurityChange queues a generic account security notice after a successful change.
 	OnSecurityChange func(userID int64)
+	// Logins receives failed and completed sign-ins for address blocking and the
+	// security audit (optional).
+	Logins LoginRecorder
+}
+
+// LoginRecorder is the subset of *security.Service the handlers report to. Methods are
+// the security package's method codes ("password", "reauth", "second_factor",
+// "passkey", "oidc").
+type LoginRecorder interface {
+	RecordFailure(ctx context.Context, r *http.Request, method string)
+	RecordSuccess(ctx context.Context, r *http.Request, method string, userID int64)
+}
+
+// loginFailed reports a rejected credential (never a rate-limited or malformed request).
+func (h *Handler) loginFailed(r *http.Request, method string) {
+	if h.logins != nil {
+		h.logins.RecordFailure(r.Context(), r, method)
+	}
+}
+
+// sessionMethods maps startSession events to sign-in method codes.
+var sessionMethods = map[string]string{
+	"auth login succeeded":         "password",
+	"auth second factor succeeded": "second_factor",
+	"auth passkey login succeeded": "passkey",
+	"auth oidc login succeeded":    "oidc",
 }
 
 // Handler serves the auth API and provides session middleware for other routes.
@@ -88,6 +114,7 @@ type Handler struct {
 	log              *slog.Logger
 	onSecurityChange func(int64)
 	limiter          *Limiter
+	logins           LoginRecorder
 
 	factors Factors
 	// factorLimiter counts second-factor failures per account across peers.
@@ -101,6 +128,9 @@ type Handler struct {
 	oidcClient      *http.Client
 	oidcTimeout     time.Duration
 	oidcBeginLimits *Limiter
+
+	enrollment        EnrollmentStore // nil: invitations and temporary passwords unavailable
+	invitationLimiter *Limiter
 }
 
 // CheckPassword verifies a recent-authentication proof using the same per-account
@@ -121,6 +151,7 @@ func (h *Handler) CheckPassword(w http.ResponseWriter, r *http.Request, username
 			return false
 		}
 		res.Fail()
+		h.loginFailed(r, "reauth")
 		writeInvalidCredentials(w)
 		return false
 	}
@@ -153,7 +184,7 @@ func New(opts Options) (*Handler, error) {
 		opts.Logger = slog.Default()
 	}
 	h := &Handler{ids: opts.Identity, origin: o, now: opts.Now, log: opts.Logger, onSecurityChange: opts.OnSecurityChange,
-		limiter: NewLimiter(opts.Limits, opts.Now), factors: opts.Factors}
+		limiter: NewLimiter(opts.Limits, opts.Now), factors: opts.Factors, logins: opts.Logins}
 	h.configureLoginFlow()
 	if err := h.configureOIDC(opts); err != nil {
 		return nil, err
@@ -170,9 +201,11 @@ func New(opts Options) (*Handler, error) {
 func (h *Handler) Register(r server.Registrar) {
 	h.registerLoginFlow(r)
 	r.Handle("POST /api/v1/auth/login", noStore(http.HandlerFunc(h.login)))
-	r.Handle("POST /api/v1/auth/logout", h.RequireSession(http.HandlerFunc(h.logout)))
-	r.Handle("GET /api/v1/auth/session", h.RequireSession(http.HandlerFunc(h.current)))
-	r.Handle("GET /api/v1/auth/csrf", h.RequireSession(http.HandlerFunc(h.csrf)))
+	// Only these three session routes (and enrollment completion) accept a restricted
+	// enrollment session; every other RequireSession route refuses it.
+	r.Handle("POST /api/v1/auth/logout", h.RequireEnrollmentSession(http.HandlerFunc(h.logout)))
+	r.Handle("GET /api/v1/auth/session", h.RequireEnrollmentSession(http.HandlerFunc(h.current)))
+	r.Handle("GET /api/v1/auth/csrf", h.RequireEnrollmentSession(http.HandlerFunc(h.csrf)))
 	r.Handle("GET /api/v1/auth/sessions", h.RequireSession(http.HandlerFunc(h.listSessions)))
 	r.Handle("DELETE /api/v1/auth/sessions/{id}", h.RequireSession(http.HandlerFunc(h.revokeSession)))
 	r.Handle("POST /api/v1/auth/reauthenticate", h.RequireSession(http.HandlerFunc(h.reauthenticate)))
@@ -182,6 +215,7 @@ func (h *Handler) Register(r server.Registrar) {
 	if len(h.oidc) > 0 {
 		h.registerOIDC(r)
 	}
+	h.registerEnrollment(r)
 }
 
 // noStore forbids caching of personalized or credential-bearing responses.
@@ -232,8 +266,20 @@ func csrfToken(secret string) string {
 // RequireSession authenticates the request from the session cookie only. For unsafe
 // methods it also requires an exact same-origin Origin header and the session's CSRF
 // token. On success the session is available through FromContext. Responses are
-// marked Cache-Control: no-store.
+// marked Cache-Control: no-store. A restricted enrollment session (an account that
+// must replace its temporary password) is refused with 403 password_change_required.
 func (h *Handler) RequireSession(next http.Handler) http.Handler {
+	return h.requireSession(next, false)
+}
+
+// RequireEnrollmentSession is RequireSession that also admits a restricted enrollment
+// session. Use it only for routes such a session needs: its own state, CSRF token,
+// sign-out and setting the new password.
+func (h *Handler) RequireEnrollmentSession(next http.Handler) http.Handler {
+	return h.requireSession(next, true)
+}
+
+func (h *Handler) requireSession(next http.Handler, allowRestricted bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		unsafe := !safeMethod(r.Method)
@@ -262,6 +308,10 @@ func (h *Handler) RequireSession(next http.Handler) http.Handler {
 				server.WriteError(w, http.StatusForbidden, "csrf_failed", "missing or invalid CSRF token")
 				return
 			}
+		}
+		if sess.Restricted && !allowRestricted {
+			server.WriteError(w, http.StatusForbidden, "password_change_required", "set a new password to continue")
+			return
 		}
 		st := &authState{sess: sess, user: user, secret: c.Value}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, st)))
@@ -360,6 +410,9 @@ type stateJSON struct {
 	Session       sessionJSON `json:"session"`
 	RecentAuthEnd time.Time   `json:"recentAuthUntil"`
 	CSRFToken     string      `json:"csrfToken"`
+	// PasswordChangeRequired marks a restricted enrollment session: the client must
+	// send the user to set a new password before anything else works.
+	PasswordChangeRequired bool `json:"passwordChangeRequired"`
 }
 
 func toSessionJSON(s identity.Session, current bool) sessionJSON {
@@ -371,7 +424,7 @@ func toSessionJSON(s identity.Session, current bool) sessionJSON {
 func toState(u identity.User, s identity.Session, secret string) stateJSON {
 	return stateJSON{User: userJSON{ID: u.ID, Username: u.Username, IsAdmin: u.IsAdmin},
 		Session: toSessionJSON(s, true), RecentAuthEnd: s.AuthenticatedAt.Add(ReauthWindow),
-		CSRFToken: csrfToken(secret)}
+		CSRFToken: csrfToken(secret), PasswordChangeRequired: s.Restricted}
 }
 
 func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
@@ -404,6 +457,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		res.Fail()
+		h.loginFailed(r, "password")
 		h.log.Info("auth login failed", "peer", peerKey(r.RemoteAddr))
 		writeInvalidCredentials(w)
 		return
@@ -451,6 +505,9 @@ func (h *Handler) startSession(w http.ResponseWriter, r *http.Request, user iden
 		}
 	}
 	h.log.Info(event, "user_id", user.ID, "session_id", sess.ID, "peer", peerKey(r.RemoteAddr))
+	if method := sessionMethods[event]; method != "" && h.logins != nil {
+		h.logins.RecordSuccess(r.Context(), r, method, user.ID)
+	}
 	h.setCookie(w, sess, secret)
 	return sess, secret, nil
 }
@@ -536,6 +593,7 @@ func (h *Handler) reauthenticate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		res.Fail()
+		h.loginFailed(r, "reauth")
 		h.log.Info("auth reauthentication failed", "user_id", st.user.ID, "peer", peerKey(r.RemoteAddr))
 		writeInvalidCredentials(w)
 		return

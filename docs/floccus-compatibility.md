@@ -176,7 +176,9 @@ releases the lock they held.
 * Deleting is a soft delete: rows keep their placements and structure so a later restore is
   possible, and trashed items are invisible to the adapter. The website and `/api/v1`
   provide Trash restore and purge; the server purges items after 30 days.
-* Tags exist server-side only; browsers cannot store them, so floccus never sends them.
+* Tags exist server-side only; browsers cannot store them. Floccus never syncs them to a
+  browser, but it does echo the server's current tags back on a bookmark update. See
+  [Tags and keyword shortcuts](#tags-and-keyword-shortcuts) below.
 * Folder depth is limited to 256 levels. Hashes are computed from current rows on every
   request, so they are never stale.
 
@@ -235,6 +237,46 @@ scope-filtered `folders[]` and hidden-placement preservation; the cross-scope UR
 (GET/POST/PUT); overlapping/renewed/expired locks and unauthorised release; unrelated private
 roots independent; trash invisibility; constant-time secret verification inputs and no query
 token acceptance. These prove the contract, **not** browser behaviour.
+
+## Tags and keyword shortcuts
+
+**Native browser tags are not supported, and BookmarksSync does not claim they are.** Tags and
+personal keyword shortcuts are managed on the website and `/api/v1` only.
+
+Why, from the versioned floccus source (v5.13.0 and v5.14.0, `src/lib/strategies/Default.ts`,
+`src/lib/browser/BrowserTree.ts`, `src/lib/adapters/NextcloudBookmarks.ts`):
+
+* Floccus negotiates `syncTags = local.supportsTags && server.supportsTags`. The browser
+  adapter reports `supportsTags: false` ("The browsers' bookmark APIs have no notion of
+  tags"), so a browser profile never syncs tags in either direction, whatever the server says.
+* With `syncTags` off, a bookmark `PUT` sends the tags the server last returned for that
+  bookmark ("the endpoint replaces the whole tag list"), so server tags are kept.
+* Browser bookmark APIs have no keyword field either, so shortcuts cannot reach the address bar.
+
+Real-browser results (disposable profiles, stock extension, real server; `server-sync.mjs`
+case 2b, 2026-11-29, Chrome for Testing 158.0.8127.36 on Linux via the Chromium/`--load-extension` path):
+
+| Stock-client action | Floccus 5.13.0 | Floccus 5.14.0 |
+| --- | --- | --- |
+| Download to browser | Tags absent natively (no browser tag field) | Same |
+| Title edit in browser, sync | One `PUT`; server tags kept on the same record | Same |
+| URL edit in browser, sync | Sent as `POST` (new record) + placement `DELETE`; **new record has no tags**, old record trashed | Same |
+| Tag manager change on server, then browser sync | Browser unaffected; tags not overwritten | Same |
+| Shortcuts | Never sent or received; hashes unchanged (Go tests) | Same |
+
+Consequences to keep in mind:
+
+* Editing a bookmark's **URL in the browser** drops its server tags and trashes the old record,
+  so a keyword shortcut bound to it becomes *unavailable* (it is never relinked by URL). Edit
+  URLs on the website to keep tags and shortcuts. A web URL edit keeps the record, so its
+  shortcut follows the new URL.
+* There is a small window where a tag change made on the website between a floccus read and its
+  `PUT` of the same bookmark can be overwritten by the echoed (older) tag list.
+* Edge, Brave, branded Chrome and native Firefox were not rerun for case 2b in this round; the
+  source-level negotiation is browser-independent, but those runs remain to be recorded.
+  Run them with `BH_FLOCCUS_VERSION=5.14.0 BH_EXTENSION_DIR=<extracted 5.14.0 build>` to test
+  the owner's version (official chrome zip SHA256
+  `51bf0ea0a945047e0fc6d4101b7b7e0438c6a9ca31d0d0ca03418de311bfa02a`).
 
 ## Browser coverage and remaining checks
 

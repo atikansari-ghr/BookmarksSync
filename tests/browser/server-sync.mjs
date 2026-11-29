@@ -296,6 +296,46 @@ async function runBrowser(name, ctx) {
       else rec.fail(tag('server -> A applies edits'), `${errText(r4)} native=${JSON.stringify(aNow.children?.map(c => c.title))}`)
     }
 
+    // ---- case 2b: server-managed tags vs stock-client edits ---------------------------
+    // floccus 5.13/5.14 negotiate syncTags = local.supportsTags && server.supportsTags, and the
+    // browser adapter reports supportsTags: false, so a browser profile never syncs tags. On a
+    // bookmark PUT it echoes the tags the server last returned. A native URL edit, however, is
+    // sent as a new bookmark plus removal of the old placement, so the new record has no tags.
+    {
+      const srv0 = (await alice.get('/folder/-1/children?layers=-1')).json?.data ?? []
+      const alpha = at(srv0, ['Bookmarks Bar', 'bs-sandbox', 'Alpha2'])
+      const tags = ['Work', 'work', 'café']
+      const sameTags = t => JSON.stringify([...(t ?? [])].sort()) === JSON.stringify([...tags].sort())
+      const setTags = alpha ? await alice.put(`/bookmark/${alpha.id}`, { tags }) : { status: 0 }
+      const r2b = await doSync(B, acctB, { strategy: 'default' })
+      const alphaNative = await B.native.find(Br.barId, ['bs-sandbox', 'Alpha2'])
+      // (1) title-only edit: one PUT, tags kept on the same record
+      await B.native.update(alphaNative, { title: 'Alpha3' })
+      let m0 = requests().length
+      const r2c = await doSync(B, acctB, { strategy: 'default' })
+      const puts = summarizeRequests(requests().slice(m0), credB).writes.filter(w => w.method === 'PUT' && w.status < 300).length
+      const afterTitle = (await alice.get(`/bookmark/${alpha?.id}`)).json?.item
+      const titleKept = afterTitle && afterTitle.title === 'Alpha3' && sameTags(afterTitle.tags)
+      if (setTags.status === 200 && synced(r2b) && synced(r2c) && puts >= 1 && titleKept)
+        rec.pass(tag('server tags survive a stock-client title edit (browser has no native tags; floccus echoes server tags on PUT)'), JSON.stringify({ tags: afterTitle.tags, puts }))
+      else rec.fail(tag('server tags survive a stock-client title edit'), JSON.stringify({ set: setTags.status, r2b: errText(r2b), r2c: errText(r2c), puts, afterTitle }).slice(0, 1500))
+      // (2) URL edit: record the actual stock-client behavior so a change in it is noticed
+      await B.native.update(alphaNative, { url: 'https://alpha3.example/' })
+      m0 = requests().length
+      const r2d = await doSync(B, acctB, { strategy: 'default' })
+      const log = summarizeRequests(requests().slice(m0), credB).writes.filter(w => w.status < 300).map(w => w.method)
+      const oldRec = (await alice.get(`/bookmark/${alpha?.id}`)).json
+      const srv1 = (await alice.get('/folder/-1/children?layers=-1')).json?.data ?? []
+      const fresh = at(srv1, ['Bookmarks Bar', 'bs-sandbox', 'Alpha3'])
+      const freshRec = fresh ? (await alice.get(`/bookmark/${fresh.id}`)).json?.item : null
+      const r2e = await doSync(A, acctA, { strategy: 'default' })
+      const aAlpha = at((await A.native.sub(barSb)).children ?? [], ['Alpha3'])
+      const observed = { methods: log, oldRecordStatus: oldRec?.status, newRecordIsNew: !!fresh && fresh.id !== alpha?.id, newRecordTags: freshRec?.tags, newUrl: freshRec?.url }
+      if (synced(r2d) && synced(r2e) && aAlpha && freshRec?.url === 'https://alpha3.example/')
+        rec.pass(tag('stock-client URL edit observed (documented limitation: sent as create + remove, server tags not carried to the new record)'), JSON.stringify(observed))
+      else rec.fail(tag('stock-client URL edit'), JSON.stringify({ ...observed, r2d: errText(r2d), r2e: errText(r2e), aAlpha: !!aAlpha }).slice(0, 1500))
+    }
+
     // ---- case 3: lock contention (another credential holds the owner lock) ------------
     {
       const holder = apiClient(base, 'alice', secA3)

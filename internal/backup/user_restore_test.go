@@ -47,6 +47,28 @@ func TestRestoreUserMergesOnlySelectedUserAndIsRepeatSafe(t *testing.T) {
 	if err := archivedBookmarks.SetFavorite(ctx, archivedAliceScope, archivedDocID, true); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := archivedBookmarks.CreateShortcut(ctx, archivedAlice.ID, bookmarks.ShortcutInput{Alias: "docs", Name: "Docs", Kind: bookmarks.ShortcutBookmark, BookmarkID: archivedDocID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := archivedBookmarks.CreateShortcut(ctx, archivedAlice.ID, bookmarks.ShortcutInput{Alias: "wiki", Kind: bookmarks.ShortcutSearch, Template: "https://archived.example/?q={query}"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := archivedBookmarks.CreateShortcut(ctx, archivedAlice.ID, bookmarks.ShortcutInput{Alias: "maps", Kind: bookmarks.ShortcutSearch, Template: "https://maps.example/search/{query}"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := archivedBookmarks.ImportTree(ctx, archivedAliceScope, archivedBar, []bookmarks.ImportNode{{Title: "Gone", URL: "https://gone.example/"}}); err != nil {
+		t.Fatal(err)
+	}
+	var goneID int64
+	if err := archivedDB.SQL().QueryRowContext(ctx, `SELECT id FROM bookmarks WHERE url=? AND owner_id=?`, "https://gone.example/", archivedAlice.ID).Scan(&goneID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := archivedBookmarks.CreateShortcut(ctx, archivedAlice.ID, bookmarks.ShortcutInput{Alias: "gone", Kind: bookmarks.ShortcutBookmark, BookmarkID: goneID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := archivedBookmarks.DeleteBookmark(ctx, archivedAliceScope, goneID); err != nil {
+		t.Fatal(err)
+	}
 	archivedTheme := "ocean-glass"
 	if _, err := archivedIDs.UpdateSettings(ctx, archivedAlice.ID, map[string]*string{"ui.theme": &archivedTheme}); err != nil {
 		t.Fatal(err)
@@ -117,6 +139,10 @@ func TestRestoreUserMergesOnlySelectedUserAndIsRepeatSafe(t *testing.T) {
 	if _, err := liveBookmarks.ImportTree(ctx, aliceScope, liveBar, []bookmarks.ImportNode{{Title: "Current", URL: "https://current.example/"}}); err != nil {
 		t.Fatal(err)
 	}
+	liveWiki, err := liveBookmarks.CreateShortcut(ctx, liveAlice.ID, bookmarks.ShortcutInput{Alias: "WIKI", Kind: bookmarks.ShortcutSearch, Template: "https://live.example/?q={query}"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	oldTheme := "classic"
 	oldSort := "title"
 	if _, err := liveIDs.UpdateSettings(ctx, liveAlice.ID, map[string]*string{"ui.theme": &oldTheme, "bookmarks.sort": &oldSort}); err != nil {
@@ -130,13 +156,35 @@ func TestRestoreUserMergesOnlySelectedUserAndIsRepeatSafe(t *testing.T) {
 		t.Fatalf("invalid settings changed bookmarks: count=%d err=%v", beforeRecoveryCount, err)
 	}
 
-	imported, err := RestoreUser(ctx, archivePath, liveDB, "ALICE")
+	imported, report, err := RestoreUserWithReport(ctx, archivePath, liveDB, "ALICE")
 	if err != nil || !imported {
 		t.Fatalf("RestoreUser first call imported=%v err=%v", imported, err)
 	}
-	imported, err = RestoreUser(ctx, archivePath, liveDB, "alice")
-	if err != nil || imported {
-		t.Fatalf("RestoreUser repeat imported=%v err=%v", imported, err)
+	if report.Restored != 2 || len(report.Conflicts) != 1 || report.Conflicts[0] != "wiki" || len(report.Skipped) != 1 || report.Skipped[0] != "gone" {
+		t.Fatalf("shortcut report = %+v", report)
+	}
+	imported, report, err = RestoreUserWithReport(ctx, archivePath, liveDB, "alice")
+	if err != nil || imported || report.Restored != 0 || len(report.Conflicts) != 0 {
+		t.Fatalf("RestoreUser repeat imported=%v report=%+v err=%v", imported, report, err)
+	}
+	cuts, err := liveBookmarks.ListShortcuts(ctx, liveAlice.ID, "")
+	if err != nil || len(cuts) != 3 {
+		t.Fatalf("restored shortcuts = %+v, %v", cuts, err)
+	}
+	for _, c := range cuts {
+		switch c.Alias {
+		case "docs":
+			if !c.Available || c.URL != "https://docs.example/" || c.Name != "Docs" {
+				t.Fatalf("docs shortcut not rebound: %+v", c)
+			}
+		case "WIKI":
+			if c.ID != liveWiki.ID || c.Template != "https://live.example/?q={query}" {
+				t.Fatalf("existing alias overwritten: %+v", c)
+			}
+		case "maps":
+		default:
+			t.Fatalf("unexpected shortcut %+v", c)
+		}
 	}
 	aliceScope, err = liveBookmarks.PrivateScope(ctx, liveAlice.ID, true)
 	if err != nil {
