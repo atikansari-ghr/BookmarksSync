@@ -173,8 +173,23 @@ image, first creates a verified backup and record of the current state, then
 restores the selected matching archive before starting that image. It accepts
 no arbitrary image-only downgrade. Keep old images, records and archives together;
 do not prune a recorded image. A missing image or altered archive causes refusal.
-Recovery mounts this checkout's `restore-volume.sh` read-only, so older supported
-images need not include the helper. It never deletes failed-data directories.
+Recovery passes this checkout's reviewed `restore-volume.sh` to the one-off
+container as an inline `sh -c` argument instead of bind-mounting it, so a
+root-private checkout (for example mode 0700 under `/root`) works without
+loosening permissions for UID 65532, nothing is staged on the host, and older
+supported images need not include the helper. It never deletes failed-data
+directories.
+
+Backup, verify, restore and the install emptiness check run as one-off
+`docker compose run --pull never` containers on an exact image that must already
+be present locally; the helper refuses rather than building or pulling. (Compose
+has no `run --no-build`; `up --no-build` is still used to start the service.)
+
+Run `maintain.sh` from a file on the host. It detaches its own stdin before
+calling Docker, so wrapping it in a streamed script (`ssh host bash -s < plan.sh`)
+cannot let a child container swallow the rest of that script. Still prefer
+copying reviewed operator scripts to the host and checking each step's output;
+an exit status of zero from a streamed session is not proof that every step ran.
 
 Persist the selected `BOOKMARKSYNC_IMAGE` printed by the helper in your protected
 deployment environment before subsequent Compose commands. Check `/healthz`,
