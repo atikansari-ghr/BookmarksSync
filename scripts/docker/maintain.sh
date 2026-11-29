@@ -2,6 +2,10 @@
 # Host operator tool. The web application never invokes Docker.
 set -Eeuo pipefail
 umask 077
+# Never let child Docker/Compose commands read this process's stdin. When an
+# operator wrapper is streamed (for example `ssh host bash -s < deploy.sh`), an
+# inherited stdin is the rest of that wrapper, and `compose run` would consume it.
+exec </dev/null
 base=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
 compose=(docker compose --project-directory "$base" -f "$base/compose.yaml")
 if [[ "${BOOKMARKSYNC_DOCKER_ADMIN_UPDATES:-0}" = 1 ]]; then compose+=(-f "$base/compose.admin-updates.yaml"); fi
@@ -35,6 +39,17 @@ lock_operations() {
   exec 9> "$base/.tools/docker-maintenance.lock"
   flock -n 9 || fail 'another maintenance command is running for this deployment'
 }
+# One-off maintenance container on an exact, already-present image. Compose
+# `run` has no `--no-build`, Compose before 2.27 also has no `run --pull`, and
+# `--pull never` would still build a missing image from the service's build
+# section anyway. Requiring the image locally first means the default
+# "missing" pull policy neither pulls nor builds, on every supported Compose.
+run_image() {
+  local selected=$1
+  shift
+  docker image inspect --format '{{.Id}}' "$selected" >/dev/null 2>&1 || fail 'selected image is not present locally; refusing to build or pull it'
+  BOOKMARKSYNC_IMAGE="$selected" "${compose[@]}" run --rm --no-deps -T "$@"
+}
 resume=false
 recover() {
   if [[ "$resume" = true ]]; then "${compose[@]}" start bookmarksync >/dev/null || printf 'BookmarksSync Docker: restart failed; inspect service status\n' >&2; fi
@@ -56,8 +71,8 @@ backup() {
   installed_image=$(docker inspect --format '{{.Image}}' "$container")
   [[ "$installed_image" =~ ^sha256:[a-f0-9]{64}$ ]] || fail 'cannot determine backup image'
   stop_app
-  BOOKMARKSYNC_IMAGE="$installed_image" "${compose[@]}" run --rm --no-deps --no-build -T --volume "$target:/backup" bookmarksync backup create --data-dir /var/lib/bookmarksync --output "/backup/$filename"
-  BOOKMARKSYNC_IMAGE="$installed_image" "${compose[@]}" run --rm --no-deps --no-build -T --volume "$target:/backup:ro" bookmarksync backup verify --file "/backup/$filename"
+  run_image "$installed_image" --volume "$target:/backup" bookmarksync backup create --data-dir /var/lib/bookmarksync --output "/backup/$filename"
+  run_image "$installed_image" --volume "$target:/backup:ro" bookmarksync backup verify --file "/backup/$filename"
   last_backup="$target/$filename"
   printf 'Verified independent backup: %s/%s\n' "$target" "$filename"
 }
@@ -105,7 +120,14 @@ restore_snapshot() {
   local selected_image=$1 archive=$2 nonce
   archive_file "$archive"
   nonce="$(date -u +%Y%m%dT%H%M%SZ)-$$"
-  BOOKMARKSYNC_IMAGE="$selected_image" "${compose[@]}" run --rm --no-deps --no-build -T --volume "$archive:/backup/source.zip:ro" --volume "$base/scripts/docker/restore-volume.sh:/run/bookmarksync-restore-volume.sh:ro" --entrypoint /bin/sh bookmarksync /run/bookmarksync-restore-volume.sh /backup/source.zip "$nonce"
+  # Deliver the reviewed helper as an argument, not a bind mount: a root-private
+  # checkout is unreadable by the container user (UID 65532), and older recorded
+  # images need not contain the helper. Nothing is staged on the host.
+  helper_file="$base/scripts/docker/restore-volume.sh"
+  [[ -f "$helper_file" && ! -L "$helper_file" ]] || fail 'restore helper missing or unsafe'
+  helper=$(<"$helper_file")
+  [[ "$helper" = '#!/bin/sh'* ]] || fail 'restore helper is unreadable'
+  run_image "$selected_image" --volume "$archive:/backup/source.zip:ro" --entrypoint /bin/sh bookmarksync -c "$helper" bookmarksync-restore-volume /backup/source.zip "$nonce"
 }
 start_image() {
   BOOKMARKSYNC_IMAGE="$1" "${compose[@]}" up -d --no-deps --no-build bookmarksync && wait_ready
@@ -183,7 +205,7 @@ case "$action" in
     fi
     # A retained nonempty volume needs a reviewed recovery/migration, never a
     # fresh install that silently migrates data without a snapshot.
-    BOOKMARKSYNC_IMAGE="$selected" "${compose[@]}" run --rm --no-deps --no-build -T --entrypoint /bin/sh bookmarksync -c '[ -z "$(find /var/lib/bookmarksync -mindepth 1 -maxdepth 1 -print -quit)" ]' || fail 'data volume is not empty; retained data requires explicit recovery, repair or migration'
+    run_image "$selected" --entrypoint /bin/sh bookmarksync -c '[ -z "$(find /var/lib/bookmarksync -mindepth 1 -maxdepth 1 -print -quit)" ]' || fail 'data volume is not empty; retained data requires explicit recovery, repair or migration'
     if start_image "$selected" && persist_selected_image "$selected"; then
       printf 'Installed and ready. Persist BOOKMARKSYNC_IMAGE=%s in the protected deployment environment.\n' "$selected"
     else
