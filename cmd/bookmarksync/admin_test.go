@@ -350,3 +350,37 @@ func TestShareGrantRevokeAndShareBoundCredential(t *testing.T) {
 		t.Errorf("second revoke exit %d", code)
 	}
 }
+
+func TestNetworkBlocksAndUnblockRecoverLockedOutAddresses(t *testing.T) {
+	c := newCLI(t)
+	db := c.db()
+	if _, err := db.SQL().Exec(`INSERT INTO ip_blocks(address,reason,failures,created_at,expires_at) VALUES ('203.0.113.4','failed_logins',20,1,9999999999999),('198.51.100.5','manual',0,1,NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	out, _ := c.mustRun("", "network", "blocks")
+	if !strings.Contains(out, "203.0.113.4\tfailed_logins\tactive") || !strings.Contains(out, "198.51.100.5\tmanual\tactive\tuntil lifted") {
+		t.Fatalf("blocks output = %q", out)
+	}
+	if code, _, _ := c.run("", "network", "unblock"); code != 2 {
+		t.Fatalf("unblock without --id/--all exit = %d", code)
+	}
+	if out, _ := c.mustRun("", "network", "unblock", "--id", "1"); !strings.Contains(out, "lifted block 1 (203.0.113.4)") {
+		t.Fatalf("unblock output = %q", out)
+	}
+	if code, _, errb := c.run("", "network", "unblock", "--id", "1"); code != 1 || !strings.Contains(errb, "no active block") {
+		t.Fatalf("repeat unblock = %d %q", code, errb)
+	}
+	if out, _ := c.mustRun("", "network", "unblock", "--all"); !strings.Contains(out, "lifted 1 block(s)") {
+		t.Fatalf("unblock --all output = %q", out)
+	}
+	if out, _ := c.mustRun("", "network", "blocks"); !strings.Contains(out, "no blocks") {
+		t.Fatalf("blocks after recovery = %q", out)
+	}
+	check := c.db()
+	defer check.Close()
+	var n int
+	if err := check.SQL().QueryRow(`SELECT COUNT(*) FROM security_audit WHERE event='ip_unblocked' AND actor_id IS NULL`).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("CLI unblock audit rows = %d (%v), want 2", n, err)
+	}
+}
