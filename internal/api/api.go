@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/atikansari-ghr/BookmarksSync/internal/alerts"
 	"github.com/atikansari-ghr/BookmarksSync/internal/auth"
 	"github.com/atikansari-ghr/BookmarksSync/internal/bookmarks"
 	"github.com/atikansari-ghr/BookmarksSync/internal/health"
@@ -238,6 +239,9 @@ type Options struct {
 	// Security serves address blocks, the security audit and traffic analytics
 	// (optional: without it those routes answer 503).
 	Security *security.Service
+	// Alerts serves the in-app alert inbox and alert preferences (optional: without it
+	// those routes answer 503 and account notices use the older notice path).
+	Alerts *alerts.Service
 }
 
 type RouteInfo struct {
@@ -270,6 +274,7 @@ type API struct {
 	routes            []RouteInfo
 	assetMu           *sync.Mutex
 	security          *security.Service
+	alerts            *alerts.Service
 }
 
 var routePolicies = []RouteInfo{
@@ -278,6 +283,11 @@ var routePolicies = []RouteInfo{
 	{Method: "POST", Path: "/api/v1/me/notifications/bindings"},
 	{Method: "POST", Path: "/api/v1/me/notifications/bindings/confirm"},
 	{Method: "DELETE", Path: "/api/v1/me/notifications/bindings/{kind}"},
+	{Method: "GET", Path: "/api/v1/me/alerts"},
+	{Method: "POST", Path: "/api/v1/me/alerts/read"},
+	{Method: "GET", Path: "/api/v1/me/alerts/preferences"},
+	{Method: "PUT", Path: "/api/v1/me/alerts/preferences"},
+	{Method: "DELETE", Path: "/api/v1/me/alerts/{id}"},
 	{Method: "GET", Path: "/api/v1/me", AnyToken: true},
 	{Method: "PATCH", Path: "/api/v1/me/password", Recent: true},
 	{Method: "GET", Path: "/api/v1/me/dashboard", TokenScope: identity.ScopeBookmarksRead},
@@ -357,6 +367,8 @@ var routePolicies = []RouteInfo{
 	{Method: "DELETE", Path: "/api/v1/admin/security/blocks/{id}", Admin: true, Recent: true},
 	{Method: "GET", Path: "/api/v1/admin/security/audit", Admin: true},
 	{Method: "GET", Path: "/api/v1/admin/security/traffic", Admin: true},
+	{Method: "GET", Path: "/api/v1/admin/alerts", Admin: true},
+	{Method: "PUT", Path: "/api/v1/admin/alerts", Admin: true, Recent: true},
 	{Method: "GET", Path: "/api/v1/auth/presentation", Public: true},
 	{Method: "GET", Path: "/api/v1/auth/presentation/assets/{id}", Public: true},
 }
@@ -377,7 +389,7 @@ func New(opts Options) (*API, error) {
 	if opts.AssetMu == nil {
 		opts.AssetMu = &sync.Mutex{}
 	}
-	return &API{auth: opts.Auth, ids: opts.Identity, bm: opts.Bookmarks, lc: opts.LinkChecks, now: opts.Now, log: opts.Logger, system: opts.System, health: opts.Health, readiness: opts.Readiness, syncErrors: opts.SyncErrors, assetDir: opts.AssetDir, backups: opts.Backups, notifications: opts.Notifications, notificationUsers: opts.NotificationUsers, updateCatalog: opts.UpdateCatalog, updateApply: opts.UpdateApply, assetMu: opts.AssetMu, security: opts.Security, routes: append([]RouteInfo(nil), routePolicies...)}, nil
+	return &API{auth: opts.Auth, ids: opts.Identity, bm: opts.Bookmarks, lc: opts.LinkChecks, now: opts.Now, log: opts.Logger, system: opts.System, health: opts.Health, readiness: opts.Readiness, syncErrors: opts.SyncErrors, assetDir: opts.AssetDir, backups: opts.Backups, notifications: opts.Notifications, notificationUsers: opts.NotificationUsers, updateCatalog: opts.UpdateCatalog, updateApply: opts.UpdateApply, assetMu: opts.AssetMu, security: opts.Security, alerts: opts.Alerts, routes: append([]RouteInfo(nil), routePolicies...)}, nil
 }
 
 func (a *API) Routes() []RouteInfo { return append([]RouteInfo(nil), a.routes...) }
@@ -472,7 +484,7 @@ func (a *API) authorize(rt RouteInfo, next http.Handler) http.Handler {
 }
 
 func (a *API) serve(w http.ResponseWriter, r *http.Request, rt RouteInfo) {
-	if a.serveBrandingAsset(w, r) || a.servePresentation(w, r) || a.serveBookmarks(w, r) || a.serveFolders(w, r) || a.serveTags(w, r) || a.serveDuplicates(w, r) || a.serveLinkChecks(w, r) || a.serveTrash(w, r) || a.serveShares(w, r) || a.serveMe(w, r) || a.serveTokens(w, r) || a.serveConnections(w, r) || a.serveBackups(w, r) || a.serveUserNotifications(w, r) || a.serveNotifications(w, r) || a.serveUpdates(w, r) || a.serveSecurity(w, r) || a.serveAdmin(w, r) || a.serveTransfer(w, r) {
+	if a.serveBrandingAsset(w, r) || a.servePresentation(w, r) || a.serveBookmarks(w, r) || a.serveFolders(w, r) || a.serveTags(w, r) || a.serveDuplicates(w, r) || a.serveLinkChecks(w, r) || a.serveTrash(w, r) || a.serveShares(w, r) || a.serveMe(w, r) || a.serveTokens(w, r) || a.serveConnections(w, r) || a.serveBackups(w, r) || a.serveUserNotifications(w, r) || a.serveAlerts(w, r) || a.serveNotifications(w, r) || a.serveUpdates(w, r) || a.serveSecurity(w, r) || a.serveAdmin(w, r) || a.serveTransfer(w, r) {
 		return
 	}
 	server.WriteError(w, http.StatusNotFound, "not_found", "route not found")

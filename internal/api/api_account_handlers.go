@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"fmt"
+	"github.com/atikansari-ghr/BookmarksSync/internal/alerts"
 	"io"
 	"mime"
 	"net/http"
@@ -60,10 +61,29 @@ func (a *API) recordAdminActivity(r *http.Request, action, targetType string, ta
 		if a.notifications != nil {
 			a.notifications.QueueAdminAlert(notifications.AlertSecurity, "Account security settings changed", "An administrator changed an account or sign-in setting. Review the admin activity page for details.")
 		}
+		a.alerts.Queue(alerts.Event{Type: alerts.TypeAdminAccountChange, ActorID: principalFrom(r).user.ID, Params: alerts.Params{Account: targetIDIfUser(targetType, targetID)}})
 	}
 }
 
+func targetIDIfUser(targetType string, id int64) int64 {
+	if targetType == "user" && id > 0 {
+		return id
+	}
+	return 0
+}
+
+// queueUserNotification raises an account-security or sharing alert. With the alert
+// service configured it owns in-app, email and Telegram delivery; otherwise the older
+// notice path sends the email/Telegram notice.
 func (a *API) queueUserNotification(userID int64, category string) {
+	if a.alerts != nil {
+		t := alerts.TypeAccountSecurity
+		if category == "sharing" {
+			t = alerts.TypeSharing
+		}
+		a.alerts.Queue(alerts.Event{Type: t, UserID: userID})
+		return
+	}
 	if a.notificationUsers != nil {
 		a.notificationUsers.QueueAlert(userID, category)
 	}
