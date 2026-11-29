@@ -570,3 +570,145 @@ func (s *Service) shortcutTx(ctx context.Context, userID int64, fn func(*sql.Tx)
 	}
 	return tx.Commit()
 }
+
+// ShortcutBackup is a shortcut in portable form for additive user recovery: a bookmark
+// shortcut carries its bookmark's URL (ids differ between instances) and is rebound to
+// the restored record with that URL.
+type ShortcutBackup struct {
+	Alias    string
+	Name     string
+	Kind     string
+	URL      string
+	Template string
+}
+
+// ShortcutRestoreReport describes what additive recovery did with archived shortcuts.
+// Conflicts are archived aliases the user already uses (never overwritten); Skipped are
+// aliases that could not be restored (their bookmark is not in the user's own restored
+// collection, or the shortcut limit was reached).
+type ShortcutRestoreReport struct {
+	Restored  int
+	Conflicts []string
+	Skipped   []string
+}
+
+// ExportShortcuts returns the user's shortcuts for recovery. Bookmark shortcuts are
+// exported only when their bookmark is a live record of the user's own collection;
+// others (shared-in, trashed or purged bookmarks) are listed in skipped by alias.
+func (s *Service) ExportShortcuts(ctx context.Context, userID int64) (out []ShortcutBackup, skipped []string, err error) {
+	out, skipped = []ShortcutBackup{}, []string{}
+	err = s.read(ctx, func(q queryer) error {
+		rows, err := q.QueryContext(ctx, `SELECT alias, name, kind, bookmark_id, template FROM shortcuts WHERE user_id = ? ORDER BY alias, id`, userID)
+		if err != nil {
+			return err
+		}
+		type rec struct {
+			b   ShortcutBackup
+			bid sql.NullInt64
+		}
+		var recs []rec
+		for rows.Next() {
+			var r rec
+			var tmpl sql.NullString
+			if err := rows.Scan(&r.b.Alias, &r.b.Name, &r.b.Kind, &r.bid, &tmpl); err != nil {
+				rows.Close()
+				return err
+			}
+			r.b.Template = tmpl.String
+			recs = append(recs, r)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		own := Scope{OwnerID: userID, Actor: userID}
+		for _, r := range recs {
+			if r.b.Kind == ShortcutBookmark {
+				if !r.bid.Valid {
+					skipped = append(skipped, r.b.Alias)
+					continue
+				}
+				bm, err := s.getVisible(ctx, q, own, r.bid.Int64)
+				if errors.Is(err, ErrNotFound) {
+					skipped = append(skipped, r.b.Alias)
+					continue
+				}
+				if err != nil {
+					return err
+				}
+				r.b.URL = bm.URL
+			}
+			out = append(out, r.b)
+		}
+		return nil
+	})
+	return out, skipped, err
+}
+
+// restoreShortcuts adds archived shortcuts inside a recovery transaction. Existing
+// aliases are never overwritten; bookmark shortcuts bind to the live record with the
+// archived URL that is visible in sc (the user's private collection).
+func (s *Service) restoreShortcuts(ctx context.Context, tx *sql.Tx, sc Scope, list []ShortcutBackup) (ShortcutRestoreReport, error) {
+	rep := ShortcutRestoreReport{Conflicts: []string{}, Skipped: []string{}}
+	userID := sc.OwnerID
+	for _, b := range list {
+		name := b.Name
+		if name == "" {
+			name = b.Alias
+		}
+		if ValidateAlias(b.Alias) != nil || validShortcutName(name) != nil {
+			rep.Skipped = append(rep.Skipped, b.Alias)
+			continue
+		}
+		var taken int
+		err := tx.QueryRowContext(ctx, `SELECT count(*) FROM shortcuts WHERE user_id = ? AND alias = ?`, userID, b.Alias).Scan(&taken)
+		if err != nil {
+			return rep, err
+		}
+		if taken > 0 {
+			rep.Conflicts = append(rep.Conflicts, b.Alias)
+			continue
+		}
+		var n int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM shortcuts WHERE user_id = ?`, userID).Scan(&n); err != nil {
+			return rep, err
+		}
+		if n >= MaxShortcuts {
+			rep.Skipped = append(rep.Skipped, b.Alias)
+			continue
+		}
+		var bid, tmpl any
+		switch b.Kind {
+		case ShortcutBookmark:
+			if b.URL == "" {
+				rep.Skipped = append(rep.Skipped, b.Alias)
+				continue
+			}
+			ids, err := s.visibleIDs(ctx, tx, sc, 0, b.URL, nil, nil, 1, 0)
+			if err != nil {
+				return rep, err
+			}
+			if len(ids) == 0 {
+				rep.Skipped = append(rep.Skipped, b.Alias)
+				continue
+			}
+			bid = ids[0]
+		case ShortcutSearch:
+			if ValidateSearchTemplate(b.Template) != nil {
+				rep.Skipped = append(rep.Skipped, b.Alias)
+				continue
+			}
+			tmpl = b.Template
+		default:
+			rep.Skipped = append(rep.Skipped, b.Alias)
+			continue
+		}
+		now := s.ms()
+		if _, err := tx.ExecContext(ctx, `INSERT INTO shortcuts(user_id, alias, name, kind, bookmark_id, template, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, userID, b.Alias, name, b.Kind, bid, tmpl, now, now); err != nil {
+			return rep, err
+		}
+		rep.Restored++
+	}
+	return rep, nil
+}
