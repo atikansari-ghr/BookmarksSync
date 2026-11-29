@@ -59,3 +59,27 @@ BOOKMARKSYNC_MANAGEMENT_CIDRS=192.168.10.0/24
 ```
 
 Debian/LXC provisioning and scheduled updates are automated by the setup script. Final live MaxMind and public proxy/country acceptance require operator credentials and a public route.
+
+## Failed sign-in blocking
+
+After 20 failed sign-ins from one client address within 60 minutes, that address is refused on every route (web UI, Floccus sync, API and health checks) for 60 minutes. Administrators can change the threshold, window and block length through `/api/v1/admin/security/settings`. Counted failures are wrong website passwords, failed recent-authentication prompts, wrong second-factor or recovery codes, and app credentials that do not verify. A cancelled passkey prompt, a refused country and a request without credentials are not counted. The existing per-account and per-address sign-in limits still apply.
+
+- The address is the resolved client IP described under **Reverse proxies**. IPv6 clients are grouped by `/64`. If your reverse proxy is not listed in `BOOKMARKSYNC_TRUSTED_PROXIES`, every visitor appears to come from the proxy and one person guessing passwords can block everyone. Configure trusted proxies before you rely on this feature.
+- Loopback clients (`127.0.0.0/8`, `::1`) are counted and audited but never blocked automatically, so the container health check and a local proxy stay reachable.
+- Blocks are tied to addresses, not accounts. Guessing someone's username from elsewhere cannot lock that person out of their own network.
+- Blocks apply even to `BOOKMARKSYNC_MANAGEMENT_CIDRS`: those networks skip country checks, not abuse protection.
+- Blocks are stored in SQLite and survive restarts. Failure counts are kept in memory and start again from zero after a restart.
+
+List and lift blocks locally (a running server picks up the change within 15 seconds):
+
+```sh
+bookmarksync network blocks --data-dir /var/lib/bookmarksync
+bookmarksync network unblock --id 3 --data-dir /var/lib/bookmarksync
+bookmarksync network unblock --all --data-dir /var/lib/bookmarksync
+```
+
+## Security audit and traffic analytics
+
+Sign-ins, blocks, unblocks and protection setting changes are written to a security audit log that administrators read at `/api/v1/admin/security/audit`. Each entry holds only an event code, outcome, sign-in method, user and target IDs, the client IP and its country. Usernames typed at sign-in, passwords, request paths and bookmark data are never stored. Entries are kept for 365 days by default. Setting retention to `0` keeps them forever. Cleanup runs hourly in small batches.
+
+Traffic analytics at `/api/v1/admin/security/traffic` count requests per hour by route category (ui, auth, api, admin, sync, health, other), status class, country and access decision (allowed, refused by country rules, refused by a block). Raw paths, query strings and user identifiers are not recorded. Counts are kept for 90 days by default and can be switched off. The response also reports the recorder's own counters and last flush time, so you can see what analytics cost.

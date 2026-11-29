@@ -51,6 +51,12 @@ type Options struct {
 	Logger    *slog.Logger
 	// NetworkAccess is evaluated before all built-in and registered routes.
 	NetworkAccess *network.Gate
+	// Protect runs inside NetworkAccess (RemoteAddr already holds the resolved client
+	// IP) and before every route, for address blocks.
+	Protect func(http.Handler) http.Handler
+	// Observe wraps everything except the base headers, so it sees requests the
+	// network gate refuses and responses written by the panic recoverer.
+	Observe func(http.Handler) http.Handler
 }
 
 type registrar struct {
@@ -110,10 +116,16 @@ func NewHandler(opts Options) http.Handler {
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		next.ServeHTTP(w, r)
 	})
+	if opts.Protect != nil {
+		h = opts.Protect(h)
+	}
 	if opts.NetworkAccess != nil {
 		h = opts.NetworkAccess.Middleware(h)
 	}
 	h = recoverer(h, opts.Logger)
+	if opts.Observe != nil {
+		h = opts.Observe(h)
+	}
 	h = baseHeaders(h)
 	return h
 }

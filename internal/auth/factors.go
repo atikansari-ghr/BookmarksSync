@@ -211,6 +211,7 @@ func (h *Handler) secondFactor(w http.ResponseWriter, r *http.Request) {
 		}
 		res.Fail()
 		h.countAccountFactorFailure(user.ID)
+		h.loginFailed(r, "second_factor")
 		h.log.Info("auth second factor failed", "user_id", user.ID, "peer", peerKey(r.RemoteAddr))
 		server.WriteError(w, http.StatusUnauthorized, "invalid_second_factor", "invalid or expired verification code")
 		return
@@ -345,6 +346,7 @@ func (h *Handler) checkProof(w http.ResponseWriter, r *http.Request, code, recov
 		if errors.Is(err, identity.ErrUnauthorized) {
 			res.Fail()
 			h.countAccountFactorFailure(st.user.ID)
+			h.loginFailed(r, "second_factor")
 			h.log.Info("auth factor proof failed", "user_id", st.user.ID)
 			writeInvalidCode(w)
 		} else if errors.Is(err, identity.ErrNotConfigured) {

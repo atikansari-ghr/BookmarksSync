@@ -16,6 +16,7 @@ import (
 	"github.com/atikansari-ghr/BookmarksSync/internal/database"
 	"github.com/atikansari-ghr/BookmarksSync/internal/identity"
 	"github.com/atikansari-ghr/BookmarksSync/internal/network"
+	"github.com/atikansari-ghr/BookmarksSync/internal/security"
 )
 
 // errUsage marks a mistake in how a command was invoked (exit status 2).
@@ -41,6 +42,7 @@ type cmdOpts struct {
 	shareOwner                         string
 	folderID, shareFolder, id          int64
 	admin, passwordStdin, active       bool
+	history, all                       bool
 }
 
 type adminEnv struct {
@@ -111,6 +113,15 @@ var adminGroups = map[string][]adminCmd{
 		{name: "validate-geo", summary: "validate a GeoIP Country database and print its build time",
 			flags: "  --file PATH   path to an MMDB Country database\n",
 			setup: func(fs *flag.FlagSet, o *cmdOpts) { fs.StringVar(&o.geoFile, "file", "", "") }, run: networkValidateGeo},
+		{name: "blocks", summary: "list client addresses blocked after failed sign-ins or by an administrator",
+			flags: "  --history   include expired and lifted blocks\n",
+			setup: func(fs *flag.FlagSet, o *cmdOpts) { fs.BoolVar(&o.history, "history", false, "") }, run: networkBlocks},
+		{name: "unblock", summary: "lift a client-address block (local recovery; a running server applies it within 15 seconds)",
+			flags: "  --id ID   block id from \"network blocks\"\n  --all     lift every active block\n",
+			setup: func(fs *flag.FlagSet, o *cmdOpts) {
+				fs.Int64Var(&o.id, "id", 0, "")
+				fs.BoolVar(&o.all, "all", false, "")
+			}, run: networkUnblock},
 	},
 }
 
@@ -461,4 +472,58 @@ func shareList(e *adminEnv, _ *flag.FlagSet) error {
 		fmt.Fprintf(tw, "%d\t%d\t%s\t%s\n", sh.ID, sh.FolderID, name, sh.Mode)
 	}
 	return tw.Flush()
+}
+
+func networkBlocks(e *adminEnv, _ *flag.FlagSet) error {
+	svc, err := security.New(e.ctx, e.db.SQL(), security.Options{})
+	if err != nil {
+		return err
+	}
+	blocks, err := svc.ListBlocks(e.ctx, e.o.history, 500)
+	if err != nil {
+		return err
+	}
+	if len(blocks) == 0 {
+		fmt.Fprintln(e.stdout, "no blocks")
+		return nil
+	}
+	for _, b := range blocks {
+		until := "until lifted"
+		if b.ExpiresAt != nil {
+			until = "until " + b.ExpiresAt.Format(time.RFC3339)
+		}
+		state := "active"
+		if !b.Active {
+			state = "inactive"
+		}
+		fmt.Fprintf(e.stdout, "%d\t%s\t%s\t%s\t%s\n", b.ID, b.Address, b.Reason, state, until)
+	}
+	return nil
+}
+
+func networkUnblock(e *adminEnv, _ *flag.FlagSet) error {
+	if e.o.all == (e.o.id > 0) {
+		return usageErr("give exactly one of --id or --all")
+	}
+	svc, err := security.New(e.ctx, e.db.SQL(), security.Options{})
+	if err != nil {
+		return err
+	}
+	if e.o.all {
+		n, err := svc.UnblockAll(e.ctx, 0)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(e.stdout, "lifted %d block(s)\n", n)
+		return nil
+	}
+	b, err := svc.Unblock(e.ctx, 0, e.o.id)
+	if errors.Is(err, security.ErrNotFound) {
+		return fmt.Errorf("no active block with id %d", e.o.id)
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stdout, "lifted block %d (%s)\n", b.ID, b.Address)
+	return nil
 }

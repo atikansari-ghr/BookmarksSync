@@ -26,6 +26,7 @@ import (
 	"github.com/atikansari-ghr/BookmarksSync/internal/identity"
 	"github.com/atikansari-ghr/BookmarksSync/internal/linkcheck"
 	"github.com/atikansari-ghr/BookmarksSync/internal/notifications"
+	"github.com/atikansari-ghr/BookmarksSync/internal/security"
 	"github.com/atikansari-ghr/BookmarksSync/internal/server"
 	"github.com/atikansari-ghr/BookmarksSync/internal/updates"
 	"github.com/atikansari-ghr/BookmarksSync/internal/version"
@@ -66,6 +67,7 @@ type tenv struct {
 	h                http.Handler
 	logs             *bytes.Buffer
 	assetDir         string
+	sec              *security.Service
 	alice, bob, root identity.User
 }
 
@@ -99,12 +101,16 @@ func newTEnvWithOptions(t *testing.T, updateCatalog func(context.Context, string
 	logs := &bytes.Buffer{}
 	notificationService := notifications.NewService(config.RuntimePath(backupDataDir), config.NotificationConfig{})
 	log := slog.New(slog.NewTextHandler(logs, nil))
-	authH, err := auth.New(auth.Options{Identity: ids, PublicOrigin: origin, Now: clock.Now, Logger: log})
+	sec, err := security.New(context.Background(), db.SQL(), security.Options{Now: clock.Now, Logger: log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	authH, err := auth.New(auth.Options{Identity: ids, PublicOrigin: origin, Now: clock.Now, Logger: log, Logins: sec})
 	if err != nil {
 		t.Fatal(err)
 	}
 	assetDir := filepath.Join(t.TempDir(), "branding")
-	opts := api.Options{Auth: authH, Identity: ids, Bookmarks: bm, LinkChecks: lc, Backups: backupTestAdapter{manager: backupManager}, Notifications: notificationService, NotificationUsers: notifications.NewUserService(db.SQL(), notificationService, clock.Now), UpdateCatalog: updateCatalog, UpdateApply: updateApply, Now: clock.Now, Logger: log, Health: health.New(t.TempDir()), Readiness: db, AssetDir: assetDir,
+	opts := api.Options{Auth: authH, Identity: ids, Bookmarks: bm, LinkChecks: lc, Backups: backupTestAdapter{manager: backupManager}, Notifications: notificationService, NotificationUsers: notifications.NewUserService(db.SQL(), notificationService, clock.Now), UpdateCatalog: updateCatalog, UpdateApply: updateApply, Now: clock.Now, Logger: log, Health: health.New(t.TempDir()), Readiness: db, AssetDir: assetDir, Security: sec,
 		System: api.SystemInfo{Version: "test", Commit: "dddddddddddddddddddddddddddddddddddddddd", PublicOrigin: origin, PasskeysEnabled: false, OIDCProviders: []string{}}}
 	for _, change := range modify {
 		change(&opts)
@@ -114,8 +120,9 @@ func newTEnvWithOptions(t *testing.T, updateCatalog func(context.Context, string
 		t.Fatal(err)
 	}
 	h := server.NewHandler(server.Options{Version: version.Info{Version: "test"}, Ready: db, Logger: log, BodyLimit: api.BodyLimit,
+		Protect: sec.Enforce, Observe: sec.Observe,
 		Register: func(r server.Registrar) { authH.Register(r); a.Register(r) }})
-	e := &tenv{t: t, db: db, ids: ids, bm: bm, lc: lc, backupManager: backupManager, notifications: notificationService, backupDataDir: backupDataDir, clock: clock, api: a, h: h, logs: logs, assetDir: assetDir}
+	e := &tenv{t: t, db: db, ids: ids, bm: bm, lc: lc, backupManager: backupManager, notifications: notificationService, backupDataDir: backupDataDir, clock: clock, api: a, h: h, logs: logs, assetDir: assetDir, sec: sec}
 	ctx := context.Background()
 	for _, u := range []struct {
 		name  string

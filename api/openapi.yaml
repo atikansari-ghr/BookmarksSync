@@ -589,6 +589,120 @@ components:
         targetType: {type: string, enum: [user, system, asset, backup, backup_destination]}
         targetId: {type: [integer, 'null'], format: int64, minimum: 1}
         createdAt: {type: string, format: date-time}
+    SecuritySettings:
+      type: object
+      required: [failureThreshold, failureWindowMinutes, blockMinutes, auditRetentionDays, trafficEnabled, trafficRetentionDays]
+      additionalProperties: false
+      properties:
+        failureThreshold: {type: integer, minimum: 3, maximum: 1000, description: Failed sign-ins from one client address that trigger a block.}
+        failureWindowMinutes: {type: integer, minimum: 1, maximum: 1440}
+        blockMinutes: {type: integer, minimum: 1, maximum: 43200}
+        auditRetentionDays: {type: integer, minimum: 0, maximum: 3650, description: 0 keeps audit entries forever.}
+        trafficEnabled: {type: boolean}
+        trafficRetentionDays: {type: integer, minimum: 1, maximum: 730}
+    SecuritySettingsResponse:
+      type: object
+      required: [settings, auditKeptForever]
+      properties:
+        settings: {$ref: '#/components/schemas/SecuritySettings'}
+        auditKeptForever: {type: boolean, description: True when auditRetentionDays is 0 and entries are never deleted.}
+    IPBlock:
+      type: object
+      required: [id, address, reason, failures, createdAt, expiresAt, liftedAt, active]
+      properties:
+        id: {type: integer, format: int64}
+        address: {type: string, description: IPv4 address or IPv6 /64 prefix.}
+        reason: {type: string, enum: [failed_logins, manual]}
+        failures: {type: integer}
+        note: {type: string}
+        createdBy: {type: integer, format: int64}
+        createdAt: {type: string, format: date-time}
+        expiresAt: {type: [string, "null"], format: date-time, description: Null for a manual block that lasts until lifted.}
+        liftedAt: {type: [string, "null"], format: date-time}
+        liftedBy: {type: integer, format: int64}
+        active: {type: boolean}
+    IPBlockList:
+      type: object
+      required: [items, yourAddress]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/IPBlock'}}
+        yourAddress: {type: string, description: The caller's own block key, so the UI can warn before a self-block.}
+    IPBlockCreate:
+      type: object
+      required: [address, minutes]
+      additionalProperties: false
+      properties:
+        address: {type: string, description: IPv4 address, IPv6 address or IPv6 /64 prefix.}
+        minutes: {type: integer, minimum: 0, maximum: 525600, description: 0 blocks until lifted.}
+        note: {type: string, maxLength: 200}
+    SecurityAuditEntry:
+      type: object
+      required: [id, createdAt, event, outcome]
+      properties:
+        id: {type: integer, format: int64}
+        createdAt: {type: string, format: date-time}
+        event: {type: string, description: "Fixed event code, e.g. login_succeeded, login_failed, ip_blocked, ip_block_created, ip_unblocked, security_settings_updated."}
+        outcome: {type: string, enum: [success, failure, denied]}
+        method: {type: string, enum: [password, reauth, second_factor, app_credential, passkey, oidc]}
+        actorId: {type: integer, format: int64}
+        targetType: {type: string, enum: [user, ip_block, system]}
+        targetId: {type: integer, format: int64}
+        clientIp: {type: string}
+        country: {type: string}
+    SecurityAuditPage:
+      type: object
+      required: [items, nextBefore, retentionDays]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/SecurityAuditEntry'}}
+        nextBefore: {type: [integer, "null"], format: int64, description: Pass as before to read older entries.}
+        retentionDays: {type: integer}
+    TrafficCount:
+      type: object
+      required: [key, requests]
+      properties:
+        key: {type: string}
+        requests: {type: integer, format: int64}
+    TrafficReport:
+      type: object
+      required: [summary, recorder]
+      properties:
+        summary:
+          type: object
+          required: [from, to, total, byCategory, byStatus, byDecision, byCountry, syncErrors, hourly, authOutcomes]
+          properties:
+            from: {type: string, format: date-time}
+            to: {type: string, format: date-time}
+            total: {type: integer, format: int64}
+            byCategory: {type: array, items: {$ref: '#/components/schemas/TrafficCount'}}
+            byStatus: {type: array, items: {$ref: '#/components/schemas/TrafficCount'}}
+            byDecision: {type: array, items: {$ref: '#/components/schemas/TrafficCount'}}
+            byCountry: {type: array, items: {$ref: '#/components/schemas/TrafficCount'}, description: Top 25 countries; the rest are summed as other. -- means unknown.}
+            syncErrors: {type: integer, format: int64}
+            hourly:
+              type: array
+              items:
+                type: object
+                required: [hour, requests, denied, errors]
+                properties:
+                  hour: {type: string, format: date-time}
+                  requests: {type: integer, format: int64}
+                  denied: {type: integer, format: int64}
+                  errors: {type: integer, format: int64}
+            authOutcomes: {type: object, additionalProperties: {type: object, additionalProperties: {type: integer, format: int64}}}
+        recorder:
+          type: object
+          description: Recorder counters, so the background cost of analytics is visible.
+          properties:
+            enabled: {type: boolean}
+            recordedRequests: {type: integer, format: int64}
+            droppedRequests: {type: integer, format: int64}
+            pendingKeys: {type: integer}
+            flushes: {type: integer, format: int64}
+            flushErrors: {type: integer, format: int64}
+            lastFlushMillis: {type: number}
+            failureAuditDropped: {type: integer, format: int64}
+            trackedAddresses: {type: integer}
+            activeBlocksCached: {type: integer}
     AdminActivity:
       type: object
       required: [items]
@@ -1197,6 +1311,18 @@ paths:
     put: {operationId: adminUpdateNotifications, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/NotificationAdminUpdate'}}}, required: true}, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/NotificationAdminSettings'}}}, description: Provider settings saved without returning secrets.}, default: {$ref: '#/components/responses/Error'}}, summary: Update Notification Settings}
   /admin/notifications/test:
     post: {operationId: adminTestNotification, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/NotificationTestRequest'}}}, required: true}, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/NotificationTestResult'}}}, description: Test message accepted by provider.}, default: {$ref: '#/components/responses/Error'}}, summary: Test Notification Provider}
+  /admin/security/settings:
+    get: {operationId: adminGetSecuritySettings, security: [{sessionCookie: []}], x-admin-required: true, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/SecuritySettingsResponse'}}}, description: Failed sign-in blocking, audit retention and traffic analytics settings.}, default: {$ref: '#/components/responses/Error'}}, summary: Get Security Protection Settings}
+    put: {operationId: adminUpdateSecuritySettings, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/SecuritySettings'}}}, required: true}, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/SecuritySettingsResponse'}}}, description: Settings replaced and audited.}, default: {$ref: '#/components/responses/Error'}}, summary: Replace Security Protection Settings}
+  /admin/security/blocks:
+    get: {operationId: adminListIpBlocks, security: [{sessionCookie: []}], x-admin-required: true, parameters: [{name: history, in: query, required: false, schema: {type: boolean}, description: Include expired and lifted blocks.}, {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 500}}], responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/IPBlockList'}}}, description: Client-address blocks, newest first.}, default: {$ref: '#/components/responses/Error'}}, summary: List Client Address Blocks}
+    post: {operationId: adminCreateIpBlock, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/IPBlockCreate'}}}, required: true}, responses: {"201": {content: {application/json: {schema: {$ref: '#/components/schemas/IPBlock'}}}, description: Block created and audited. Blocking your own address is refused with 409 own_address.}, default: {$ref: '#/components/responses/Error'}}, summary: Block a Client Address}
+  /admin/security/blocks/{id}:
+    delete: {operationId: adminDeleteIpBlock, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, parameters: [{name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}], responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/IPBlock'}}}, description: Block lifted and audited; the address's failure counter is cleared.}, default: {$ref: '#/components/responses/Error'}}, summary: Lift a Client Address Block}
+  /admin/security/audit:
+    get: {operationId: adminListSecurityAudit, security: [{sessionCookie: []}], x-admin-required: true, parameters: [{name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 500}}, {name: before, in: query, required: false, schema: {type: integer, format: int64, minimum: 1}}, {name: event, in: query, required: false, schema: {type: string}}, {name: outcome, in: query, required: false, schema: {type: string, enum: [success, failure, denied]}}], responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/SecurityAuditPage'}}}, description: Redacted security events, newest first. No usernames typed at sign-in, secrets, paths or bookmark data.}, default: {$ref: '#/components/responses/Error'}}, summary: List Security Audit Events}
+  /admin/security/traffic:
+    get: {operationId: adminGetTraffic, security: [{sessionCookie: []}], x-admin-required: true, parameters: [{name: hours, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 2160}}], responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/TrafficReport'}}}, description: Hourly aggregates by route category, status class, country and access decision. No raw paths, query strings or user identifiers.}, default: {$ref: '#/components/responses/Error'}}, summary: Get Traffic Analytics}
   /admin/backups/run:
     post: {operationId: adminStartBackup, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, responses: {"202": {content: {application/json: {schema: {$ref: '#/components/schemas/BackupBatchAccepted'}}}, description: Backup accepted.}, "409": {description: Another backup is running.}, default: {$ref: '#/components/responses/Error'}}, summary: Start Backup Now}
   /auth/presentation: {get: {operationId: getAuthPresentation, x-public: true, security: [], responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/PublicPresentation'}}}, description: Public login appearance and safe version information.}, default: {$ref: '#/components/responses/Error'}}, summary: Get Public Login Presentation}}

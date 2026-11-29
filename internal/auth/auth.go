@@ -75,6 +75,32 @@ type Options struct {
 	OIDCBeginLimits Limits
 	// OnSecurityChange queues a generic account security notice after a successful change.
 	OnSecurityChange func(userID int64)
+	// Logins receives failed and completed sign-ins for address blocking and the
+	// security audit (optional).
+	Logins LoginRecorder
+}
+
+// LoginRecorder is the subset of *security.Service the handlers report to. Methods are
+// the security package's method codes ("password", "reauth", "second_factor",
+// "passkey", "oidc").
+type LoginRecorder interface {
+	RecordFailure(ctx context.Context, r *http.Request, method string)
+	RecordSuccess(ctx context.Context, r *http.Request, method string, userID int64)
+}
+
+// loginFailed reports a rejected credential (never a rate-limited or malformed request).
+func (h *Handler) loginFailed(r *http.Request, method string) {
+	if h.logins != nil {
+		h.logins.RecordFailure(r.Context(), r, method)
+	}
+}
+
+// sessionMethods maps startSession events to sign-in method codes.
+var sessionMethods = map[string]string{
+	"auth login succeeded":         "password",
+	"auth second factor succeeded": "second_factor",
+	"auth passkey login succeeded": "passkey",
+	"auth oidc login succeeded":    "oidc",
 }
 
 // Handler serves the auth API and provides session middleware for other routes.
@@ -88,6 +114,7 @@ type Handler struct {
 	log              *slog.Logger
 	onSecurityChange func(int64)
 	limiter          *Limiter
+	logins           LoginRecorder
 
 	factors Factors
 	// factorLimiter counts second-factor failures per account across peers.
@@ -121,6 +148,7 @@ func (h *Handler) CheckPassword(w http.ResponseWriter, r *http.Request, username
 			return false
 		}
 		res.Fail()
+		h.loginFailed(r, "reauth")
 		writeInvalidCredentials(w)
 		return false
 	}
@@ -153,7 +181,7 @@ func New(opts Options) (*Handler, error) {
 		opts.Logger = slog.Default()
 	}
 	h := &Handler{ids: opts.Identity, origin: o, now: opts.Now, log: opts.Logger, onSecurityChange: opts.OnSecurityChange,
-		limiter: NewLimiter(opts.Limits, opts.Now), factors: opts.Factors}
+		limiter: NewLimiter(opts.Limits, opts.Now), factors: opts.Factors, logins: opts.Logins}
 	h.configureLoginFlow()
 	if err := h.configureOIDC(opts); err != nil {
 		return nil, err
@@ -404,6 +432,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		res.Fail()
+		h.loginFailed(r, "password")
 		h.log.Info("auth login failed", "peer", peerKey(r.RemoteAddr))
 		writeInvalidCredentials(w)
 		return
@@ -451,6 +480,9 @@ func (h *Handler) startSession(w http.ResponseWriter, r *http.Request, user iden
 		}
 	}
 	h.log.Info(event, "user_id", user.ID, "session_id", sess.ID, "peer", peerKey(r.RemoteAddr))
+	if method := sessionMethods[event]; method != "" && h.logins != nil {
+		h.logins.RecordSuccess(r.Context(), r, method, user.ID)
+	}
 	h.setCookie(w, sess, secret)
 	return sess, secret, nil
 }
@@ -536,6 +568,7 @@ func (h *Handler) reauthenticate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		res.Fail()
+		h.loginFailed(r, "reauth")
 		h.log.Info("auth reauthentication failed", "user_id", st.user.ID, "peer", peerKey(r.RemoteAddr))
 		writeInvalidCredentials(w)
 		return

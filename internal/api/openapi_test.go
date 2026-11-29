@@ -246,7 +246,8 @@ func TestOpenAPIOperationsDocumentSuccessContracts(t *testing.T) {
 		"adminUpdateNotifications": true, "adminTestNotification": true,
 		"adminApproveUpdate":              true,
 		"updateMyNotificationPreferences": true, "beginNotificationBinding": true,
-		"confirmNotificationBinding": true,
+		"confirmNotificationBinding":  true,
+		"adminUpdateSecuritySettings": true, "adminCreateIpBlock": true,
 	}
 	// Literal status expectations are derived from the real handlers. Login
 	// intentionally has both outcomes because TOTP is configured per account.
@@ -305,6 +306,9 @@ func TestOpenAPIOperationsDocumentSuccessContracts(t *testing.T) {
 		"get /admin/notifications":                          {"200"}, "put /admin/notifications": {"200"}, "post /admin/notifications/test": {"200"},
 		"post /index.php/login/v2": {"200"}, "post /login/v2/poll": {"200"}, "get /auth/connect": {"200"}, "get /auth/connect/continuation": {"200"}, "post /auth/connect/approve": {"200"},
 		"get /auth/presentation": {"200"}, "get /auth/presentation/assets/{id}": {"200"},
+		"get /admin/security/settings": {"200"}, "put /admin/security/settings": {"200"},
+		"get /admin/security/blocks": {"200"}, "post /admin/security/blocks": {"201"}, "delete /admin/security/blocks/{id}": {"200"},
+		"get /admin/security/audit": {"200"}, "get /admin/security/traffic": {"200"},
 	}
 	seenBodies := map[string]bool{}
 	for path, methods := range spec.Paths {
