@@ -87,6 +87,8 @@ func (a *API) serveUserNotifications(w http.ResponseWriter, r *http.Request) boo
 		}
 		if err := a.notificationUsers.SetPreferences(r.Context(), uid, in.Security, in.Sharing); err != nil {
 			server.WriteError(w, 500, "notification_settings_failed", "notification settings could not be saved")
+		} else if err := a.syncLegacyAlertPreferences(r, uid, in.Security, in.Sharing); err != nil {
+			server.WriteError(w, 500, "notification_settings_failed", "notification settings could not be saved")
 		} else if settings, e := a.notificationUsers.Settings(r.Context(), uid); e != nil {
 			server.WriteError(w, 500, "notification_settings_failed", "notification settings could not be loaded")
 		} else {
@@ -137,4 +139,13 @@ func (a *API) serveUserNotifications(w http.ResponseWriter, r *http.Request) boo
 		server.WriteError(w, 405, "method_not_allowed", "method not allowed")
 	}
 	return true
+}
+
+// syncLegacyAlertPreferences keeps the per-type alert preferences in step with the
+// older account-security and sharing switches.
+func (a *API) syncLegacyAlertPreferences(r *http.Request, uid int64, security, sharing bool) error {
+	if a.alerts == nil {
+		return nil
+	}
+	return a.alerts.SyncLegacyPreferences(r.Context(), uid, security, sharing)
 }
