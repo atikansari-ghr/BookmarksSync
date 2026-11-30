@@ -164,6 +164,33 @@ Sessions are revoked automatically in these cases:
 - **Changing the public host invalidates every passkey.** Users must then sign in another way and
   register new ones. Alternatively, an administrator resets their passkeys.
 
+### Remembered accounts on a browser
+
+The sign-in page has an unchecked **Remember this account on this browser** box. It works with
+every sign-in method (password, password plus TOTP, passkey, OpenID Connect).
+
+- Only a completed, full sign-in with the box ticked adds the account. A fresh browser shows the
+  ordinary sign-in page; the server never lists accounts to anyone.
+- The browser keeps, in `localStorage` under `bookmarksync.rememberedAccounts.v1`, only the login
+  name, the full name, whether the account had a passkey, and an opaque account hint. The hint is
+  the account's random WebAuthn user handle, not its numeric ID. No password, session, token or
+  recovery code is stored. No photo is shown yet (profile photos are not built), so the picker
+  draws initials.
+- Anyone using the same browser profile can see the remembered names; the page says so.
+  Remembering is per browser profile and never signs anyone in by itself.
+- Choosing an account with a passkey starts a real WebAuthn sign-in. The server accepts only a
+  passkey whose user handle matches the hint, after the usual checks (challenge, origin, RP ID,
+  signature, user verification, counter, active account). The begin response is identical for
+  any hint, so a guessed hint reveals nothing. Accounts without a passkey open the password form
+  with the login name filled in.
+- **Use your password instead**, **Use another account** and **Forget** (×) are always available.
+  Forget removes the entry from this browser only; the account and its passkeys stay.
+- Signing out keeps the remembered entries. Each later sign-in refreshes the stored names, so a
+  rename shows up. A suspended or deleted account just fails to sign in; forget it from the list.
+- At most 10 accounts are kept; the least recently used one is dropped first. If browser storage
+  is blocked (private windows, strict settings), sign-in works normally and nothing is remembered.
+- Restricted sessions that must still replace a temporary password are not remembered.
+
 ## 6. Google and Authentik (OpenID Connect)
 
 Providers are configured by the operator, with **environment variables only**, so client secrets

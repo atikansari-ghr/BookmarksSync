@@ -11,8 +11,10 @@ package auth
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"math"
 	"net/http"
 	"strconv"
@@ -37,6 +39,8 @@ type Factors interface {
 	BeginPasskeyRegistration(ctx context.Context, userID, sessionID int64) (identity.Ceremony, error)
 	FinishPasskeyRegistration(ctx context.Context, userID, sessionID int64, flowID, name string, response []byte) (identity.Passkey, identity.SessionRotation, error)
 	BeginPasskeyLogin(ctx context.Context) (identity.Ceremony, error)
+	BeginPasskeyLoginFor(ctx context.Context, accountHint []byte) (identity.Ceremony, error)
+	RememberedAccount(ctx context.Context, userID int64) (identity.RememberedAccount, error)
 	FinishPasskeyLogin(ctx context.Context, flowID string, response []byte) (identity.User, error)
 	ListPasskeys(ctx context.Context, userID int64) ([]identity.Passkey, error)
 	RenamePasskey(ctx context.Context, userID, passkeyID int64, name string) error
@@ -96,6 +100,7 @@ func (h *Handler) registerFactors(r server.Registrar) {
 	r.Handle("POST /api/v1/auth/totp/confirm", recent(h.totpConfirm))
 	r.Handle("POST /api/v1/auth/totp/disable", recent(h.totpDisable))
 	r.Handle("POST /api/v1/auth/recovery-codes", recent(h.regenerateRecoveryCodes))
+	r.Handle("GET /api/v1/auth/remembered-account", noStore(session(h.rememberedAccount)))
 
 	if !h.factors.PasskeysEnabled() {
 		h.log.Warn("passkeys disabled: the public origin's host must be a domain name")
@@ -437,8 +442,32 @@ func (h *Handler) passkeyLoginBegin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res.Fail() // counts the begin whatever happens next
-	c, err := h.factors.BeginPasskeyLogin(r.Context())
+	// The body is optional: {"accountHint": "<base64url>"} narrows the sign-in to a
+	// remembered account. The response does not depend on what the hint names.
+	var req struct {
+		AccountHint string `json:"accountHint"`
+	}
+	if r.ContentLength != 0 {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+			server.WriteError(w, http.StatusBadRequest, "invalid_request", "request body must be a JSON object")
+			return
+		}
+	}
+	var hint []byte
+	if req.AccountHint != "" {
+		b, err := base64.RawURLEncoding.DecodeString(req.AccountHint)
+		if err != nil || len(b) == 0 {
+			server.WriteError(w, http.StatusBadRequest, "invalid_request", "malformed account hint")
+			return
+		}
+		hint = b
+	}
+	c, err := h.factors.BeginPasskeyLoginFor(r.Context(), hint)
 	if err != nil {
+		if errors.Is(err, identity.ErrInvalid) {
+			server.WriteError(w, http.StatusBadRequest, "invalid_request", "malformed account hint")
+			return
+		}
 		if errors.Is(err, identity.ErrTooManyFlows) {
 			writeRateLimited(w, time.Minute)
 			return
@@ -475,6 +504,27 @@ func (h *Handler) passkeyLoginFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.issueSession(w, r, user, "auth passkey login succeeded")
+}
+
+// rememberedAccount returns what the browser may store when the signed-in user ticks
+// "Remember this account on this browser". Only a full session gets it: restricted
+// enrollment sessions are refused by RequireSession.
+func (h *Handler) rememberedAccount(w http.ResponseWriter, r *http.Request) {
+	a, err := h.factors.RememberedAccount(r.Context(), state(r).user.ID)
+	if err != nil {
+		if errors.Is(err, identity.ErrUnauthorized) {
+			h.sessionGone(w)
+			return
+		}
+		h.internal(w, "remembered account", err)
+		return
+	}
+	server.WriteJSON(w, http.StatusOK, map[string]any{
+		"accountHint": base64.RawURLEncoding.EncodeToString(a.Hint),
+		"username":    a.Username,
+		"fullName":    a.FullName,
+		"hasPasskey":  a.HasPasskey,
+	})
 }
 
 type passkeyJSON struct {
