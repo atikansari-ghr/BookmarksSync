@@ -3,6 +3,7 @@ package identity
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -335,16 +336,80 @@ func (s *Service) finishPasskeyRegistration(ctx context.Context, userID, session
 		BackupState: cred.Flags.BackupState, Transports: transports}, nil
 }
 
+// loginFlowData is the stored state of a passkey sign-in: the library's session data,
+// plus the account hint when the sign-in was started from a remembered account. Older
+// rows hold bare session data, which decodes with an empty hint.
+type loginFlowData struct {
+	webauthn.SessionData
+	AccountHint []byte `json:"bsAccountHint,omitempty"`
+}
+
 // BeginPasskeyLogin starts a discoverable (username-less) passkey sign-in.
 func (s *Service) BeginPasskeyLogin(ctx context.Context) (Ceremony, error) {
+	return s.BeginPasskeyLoginFor(ctx, nil)
+}
+
+// BeginPasskeyLoginFor starts a passkey sign-in for the account a browser remembered
+// (accountHint is that account's opaque WebAuthn user handle; nil means any account).
+// The returned options are identical whatever the hint names, so a begin never reveals
+// whether a guessed hint belongs to an account: the ceremony stays discoverable and the
+// hint is only checked against the asserted user handle when the sign-in finishes.
+func (s *Service) BeginPasskeyLoginFor(ctx context.Context, accountHint []byte) (Ceremony, error) {
 	if err := s.requireRP(); err != nil {
 		return Ceremony{}, err
+	}
+	if accountHint != nil && len(accountHint) != userHandleBytes {
+		return Ceremony{}, fmt.Errorf("%w: malformed account hint", ErrInvalid)
 	}
 	assertion, sd, err := s.rp.wa.BeginDiscoverableLogin(webauthn.WithUserVerification(protocol.VerificationRequired))
 	if err != nil {
 		return Ceremony{}, err
 	}
-	return s.storeCeremony(ctx, flowPasskeyLogin, 0, 0, assertion, sd)
+	data, err := json.Marshal(loginFlowData{SessionData: *sd, AccountHint: accountHint})
+	if err != nil {
+		return Ceremony{}, err
+	}
+	opts, err := json.Marshal(assertion)
+	if err != nil {
+		return Ceremony{}, err
+	}
+	id, exp, err := s.createFlow(ctx, s.db, flowPasskeyLogin, 0, 0, string(data), PasskeyFlowTTL)
+	if err != nil {
+		return Ceremony{}, err
+	}
+	return Ceremony{FlowID: id, Options: opts, ExpiresAt: exp}, nil
+}
+
+// RememberedAccount is the display data a browser may keep for an account the user
+// chose to remember there. Hint is the opaque WebAuthn user handle (random, never the
+// numeric account ID); it identifies nothing to anyone without the matching passkey.
+type RememberedAccount struct {
+	Hint       []byte
+	Username   string
+	FullName   string
+	HasPasskey bool
+}
+
+// RememberedAccount returns the remember-this-account data for an active user,
+// creating the user's WebAuthn handle if the user has none yet.
+func (s *Service) RememberedAccount(ctx context.Context, userID int64) (RememberedAccount, error) {
+	if err := s.ensureUserHandle(ctx, userID); err != nil {
+		return RememberedAccount{}, err
+	}
+	var a RememberedAccount
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT w.user_handle, u.username, COALESCE(u.full_name, ''),
+		(SELECT COUNT(*) FROM webauthn_credentials c WHERE c.user_id = u.id)
+		FROM users u JOIN webauthn_users w ON w.user_id = u.id
+		WHERE u.id = ? AND u.active = 1`, userID).Scan(&a.Hint, &a.Username, &a.FullName, &n)
+	if errors.Is(err, sql.ErrNoRows) {
+		return RememberedAccount{}, ErrUnauthorized
+	}
+	if err != nil {
+		return RememberedAccount{}, err
+	}
+	a.HasPasskey = n > 0 && s.rp != nil
+	return a, nil
 }
 
 // FinishPasskeyLogin verifies an assertion for the ceremony flowID (consumed even on
@@ -360,16 +425,22 @@ func (s *Service) FinishPasskeyLogin(ctx context.Context, flowID string, respons
 	if err != nil {
 		return User{}, err
 	}
-	var sd webauthn.SessionData
-	if err := json.Unmarshal([]byte(f.Data), &sd); err != nil {
+	var fd loginFlowData
+	if err := json.Unmarshal([]byte(f.Data), &fd); err != nil {
 		return User{}, err
 	}
+	sd := fd.SessionData
 	parsed, err := protocol.ParseCredentialRequestResponseBytes(response)
 	if err != nil {
 		return User{}, ErrUnauthorized
 	}
 	var owner *waUser
 	handler := func(_, userHandle []byte) (webauthn.User, error) {
+		// A sign-in begun from a remembered account succeeds only with that account's
+		// passkey; any other passkey gets the same generic failure.
+		if fd.AccountHint != nil && subtle.ConstantTimeCompare(fd.AccountHint, userHandle) != 1 {
+			return nil, ErrUnauthorized
+		}
 		u, err := s.loadWAUser(ctx, s.db, `w.user_handle = ?`, userHandle)
 		if err != nil {
 			return nil, err

@@ -1,6 +1,7 @@
 import { signInDestination } from '../connection'
 import { useEffect, useState } from 'react'
 import { useApp } from '../context'
+import { afterSignIn, setRememberIntent } from '../remembered'
 import { AuthLayout } from './LoginPage'
 import { SecondFactorForm } from './SecondFactor'
 
@@ -30,13 +31,18 @@ function takeResult(): { result: string; error: string; flowId: string } {
 }
 
 export function OidcComplete() {
-  const { navigate } = useApp()
+  const { client, navigate } = useApp()
   const [outcome] = useState(takeResult)
 
   useEffect(() => {
-    if (outcome.result === 'signed_in') void signInDestination().then(to => navigate(to, { replace: true }))
-    else if (outcome.result === 'linked') navigate('/auth/security', { replace: true, notice: 'Account linked.' })
-  }, [outcome, navigate])
+    if (outcome.result === 'signed_in') {
+      void afterSignIn(client).then(() => signInDestination()).then((to) => navigate(to, { replace: true }))
+      return
+    }
+    // A provider sign-in that did not complete must not remember a later one.
+    if (outcome.result !== 'second_factor_required') setRememberIntent(false)
+    if (outcome.result === 'linked') navigate('/auth/security', { replace: true, notice: 'Account linked.' })
+  }, [outcome, navigate, client])
 
   if (outcome.result === 'second_factor_required' && outcome.flowId) {
     return (

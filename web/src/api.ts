@@ -52,6 +52,24 @@ export class Client {
     return this.handle<T>(await this.send('POST', path, body, contentType))
   }
 
+  /** Sends a binary file (country database upload), prompting for reauthentication once if needed. */
+  async uploadBinary<T = unknown>(path: string, body: Blob): Promise<T> {
+    const send = () => {
+      const headers: Record<string, string> = { Accept: 'application/json', 'Content-Type': 'application/octet-stream' }
+      if (this.csrf) headers['X-CSRF-Token'] = this.csrf
+      return fetch(path, { method: 'POST', headers, body, credentials: 'same-origin', cache: 'no-store' })
+    }
+    let res = await send()
+    if (res.status === 403 && this.onReauth) {
+      const err = await errorFrom(res.clone())
+      if (err.code === 'reauthentication_required') {
+        if (!(await this.onReauth())) throw new ApiError(0, CANCELLED, 'Cancelled.')
+        res = await send()
+      }
+    }
+    return this.handle<T>(res)
+  }
+
   /** Sends multipart form data without overriding its generated content type boundary. */
   async uploadForm<T = unknown>(path: string, body: FormData): Promise<T> {
     let res = await this.sendForm(path, body)
@@ -151,6 +169,8 @@ export interface SessionState {
   session: { id: number; label: string; current?: boolean }
   csrfToken: string
   recentAuthUntil?: string
+  /** A restricted enrollment session: the temporary password must be replaced first. */
+  passwordChangeRequired?: boolean
 }
 
 export interface Provider {
@@ -456,4 +476,46 @@ export class WorkspaceApi {
   revokeShare(id: number) {
     return this.client.request<void>('DELETE', `/api/v1/shares/${id}`)
   }
+}
+
+/** Invitation metadata shown to administrators; the token itself is never returned. */
+export interface Invitation {
+  email: string
+  state: 'open' | 'expired' | 'accepted' | 'superseded' | 'canceled'
+  delivery: 'pending' | 'sent' | 'failed'
+  createdAt: string
+  expiresAt: string
+  deliveryAt: string | null
+}
+
+/** One row of GET /api/v1/admin/users. */
+export interface AdminUser {
+  id: number
+  username: string
+  fullName: string
+  email: string | null
+  role: 'admin' | 'user'
+  isAdmin: boolean
+  active: boolean
+  state: 'active' | 'pending' | 'suspended'
+  passwordChangeRequired: boolean
+  temporaryPasswordExpiresAt: string | null
+  createdAt: string
+  lastSignInAt: string | null
+  lastContactAt: string | null
+  invitation?: Invitation
+  bookmarkCount: number
+  folderCount: number
+  storageBytes: number
+  connectionCount: number
+  themeDefault?: string | null
+  styleDefault?: string | null
+}
+
+/** POST /api/v1/auth/invitation/inspect: read-only preview of an invitation link. */
+export interface InvitationPreview {
+  username: string
+  fullName: string
+  email: string
+  expiresAt: string
 }

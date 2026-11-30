@@ -6,11 +6,13 @@ import (
 	"crypto/hmac"
 	"crypto/sha1"
 	"encoding/base32"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -794,5 +796,120 @@ func TestPasskeyLoginBeginKeepsTheGlobalPendingFlowCap(t *testing.T) {
 	}
 	if n := e.pendingPasskeyLoginFlows(); n != 10000 {
 		t.Fatalf("%d pending flows, want the 10000 fillers only", n)
+	}
+}
+
+func (e *env) rememberedAccount(cookie string) map[string]any {
+	e.t.Helper()
+	rec := e.do("GET", "/api/v1/auth/remembered-account", nil, withCookie(cookie))
+	if rec.Code != http.StatusOK {
+		e.t.Fatalf("remembered account: %d %s", rec.Code, rec.Body.String())
+	}
+	if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, "no-store") {
+		e.t.Fatalf("remembered account Cache-Control = %q", cc)
+	}
+	return decode(e.t, rec)
+}
+
+func (e *env) hintedPasskeyLogin(a *webauthntest.Authenticator, hint string) (*httptest.ResponseRecorder, json.RawMessage) {
+	e.t.Helper()
+	rec := e.do("POST", "/api/v1/auth/passkey/login/begin", map[string]any{"accountHint": hint})
+	if rec.Code != http.StatusOK {
+		e.t.Fatalf("hinted begin: %d %s", rec.Code, rec.Body.String())
+	}
+	var begin struct {
+		FlowID  string          `json:"flowId"`
+		Options json.RawMessage `json:"options"`
+	}
+	json.Unmarshal(rec.Body.Bytes(), &begin)
+	resp, err := a.Assert(begin.Options, webauthntest.Overrides{})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return e.do("POST", "/api/v1/auth/passkey/login/finish", map[string]any{"flowId": begin.FlowID, "credential": json.RawMessage(resp)}), begin.Options
+}
+
+func TestRememberedAccountPickerSignsInOnlyTheChosenAccount(t *testing.T) {
+	e := newFactorEnv(t)
+	if rec := e.do("GET", "/api/v1/auth/remembered-account", nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("remembered account without a session: %d", rec.Code)
+	}
+	aliceCookie, aliceCSRF := e.login("alice", alicePass)
+	before := e.rememberedAccount(aliceCookie)
+	hint, _ := before["accountHint"].(string)
+	if raw, err := base64.RawURLEncoding.DecodeString(hint); err != nil || len(raw) != 32 {
+		t.Fatalf("account hint %q is not a 32-byte opaque handle", hint)
+	}
+	if before["username"] != "alice" || before["hasPasskey"] != false {
+		t.Fatalf("remembered account before passkey = %v", before)
+	}
+
+	alice := webauthntest.New(origin)
+	rec := e.passkeyRegister(alice, aliceCookie, aliceCSRF)
+	if rec.Code != http.StatusCreated {
+		t.Fatal(rec.Body.String())
+	}
+	aliceCookie, _ = rotated(t, rec, aliceCookie)
+	after := e.rememberedAccount(aliceCookie)
+	if after["accountHint"] != hint || after["hasPasskey"] != true {
+		t.Fatalf("remembered account after passkey = %v (hint must stay stable)", after)
+	}
+
+	bobCookie, bobCSRF := e.login("bob", bobPass)
+	bob := webauthntest.New(origin)
+	if rec := e.passkeyRegister(bob, bobCookie, bobCSRF); rec.Code != http.StatusCreated {
+		t.Fatal(rec.Body.String())
+	}
+
+	// The chosen account's own passkey signs in.
+	fin, hintedOpts := e.hintedPasskeyLogin(alice, hint)
+	if fin.Code != http.StatusOK || sessionCookie(t, fin) == nil {
+		t.Fatalf("hinted login with the right passkey: %d %s", fin.Code, fin.Body.String())
+	}
+	if u, _ := decode(t, fin)["user"].(map[string]any); u["username"] != "alice" {
+		t.Fatalf("hinted login signed in %v", u)
+	}
+	// Another account's valid passkey is refused with the generic failure.
+	fin, _ = e.hintedPasskeyLogin(bob, hint)
+	if fin.Code != http.StatusUnauthorized || errCode(t, fin) != "invalid_passkey" || sessionCookie(t, fin) != nil {
+		t.Fatalf("hinted login with another account's passkey: %d %s", fin.Code, fin.Body.String())
+	}
+	// A guessed hint gets a begin indistinguishable from a real one and then fails.
+	guess := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
+	fin, guessOpts := e.hintedPasskeyLogin(bob, guess)
+	if fin.Code != http.StatusUnauthorized || errCode(t, fin) != "invalid_passkey" {
+		t.Fatalf("guessed hint: %d %s", fin.Code, fin.Body.String())
+	}
+	shape := func(raw json.RawMessage) string {
+		var o struct {
+			PublicKey map[string]any `json:"publicKey"`
+		}
+		json.Unmarshal(raw, &o)
+		keys := make([]string, 0, len(o.PublicKey))
+		for k := range o.PublicKey {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		return strings.Join(keys, ",")
+	}
+	if shape(hintedOpts) != shape(guessOpts) || strings.Contains(string(hintedOpts), "allowCredentials") {
+		t.Fatalf("hinted begin reveals the account: %s vs %s", hintedOpts, guessOpts)
+	}
+	// Malformed hints are rejected before any flow is stored.
+	for _, bad := range []string{"not base64!", base64.RawURLEncoding.EncodeToString([]byte("short"))} {
+		if rec := e.do("POST", "/api/v1/auth/passkey/login/begin", map[string]any{"accountHint": bad}); rec.Code != http.StatusBadRequest {
+			t.Fatalf("malformed hint %q: %d", bad, rec.Code)
+		}
+	}
+	// The plain discoverable path still accepts any account's passkey.
+	if fin, _, _ := e.passkeyLogin(bob, webauthntest.Overrides{}); fin.Code != http.StatusOK {
+		t.Fatalf("discoverable login: %d", fin.Code)
+	}
+	// A suspended account cannot sign in from the picker.
+	if err := e.ids.SetActive(context.Background(), "alice", false); err != nil {
+		t.Fatal(err)
+	}
+	if fin, _ := e.hintedPasskeyLogin(alice, hint); fin.Code != http.StatusUnauthorized {
+		t.Fatalf("suspended account signed in from the picker: %d", fin.Code)
 	}
 }

@@ -16,6 +16,8 @@ import { FavoritesPage, LinkChecksPage, SharedPage } from './pages/OrganizerPage
 import { TrashPage } from './pages/TrashPage'
 import { ConnectionsPage } from './pages/ConnectionsPage'
 import { AccountPage } from './pages/SecurityPage'
+import { EnrollmentPage } from './pages/EnrollmentPage'
+import { InvitePage } from './pages/InvitePage'
 
 function currentPath() {
   return window.location.pathname.replace(/\/+$/, '') || '/'
@@ -90,7 +92,8 @@ export function App() {
   }, [presentation])
 
   useEffect(() => {
-    if (!session) return
+    // A restricted enrollment session may read nothing but its own state.
+    if (!session || session.passwordChangeRequired) return
     if (themeOwner.current !== session.user.id) {
       themeOwner.current = session.user.id
       themeTouched.current = false
@@ -103,7 +106,7 @@ export function App() {
       setAppearanceState(appearanceFromSettings(settings))
     }).catch(() => undefined)
     return () => { live = false }
-  }, [client, session?.user.id])
+  }, [client, session?.user.id, session?.passwordChangeRequired])
 
   const setAppearance = useCallback<AppContextValue['setAppearance']>((v) => {
     themeTouched.current = true
@@ -113,8 +116,8 @@ export function App() {
   useEffect(() => { applyAppearance(appearance) }, [appearance])
 
   const ctx: AppContextValue = useMemo(
-    () => ({ client, navigate, session, setSession: updateSession, leave: (url: string) => window.location.assign(url), appearance, setAppearance, lastWorkspace, setLastWorkspace, presentation, setPresentation }),
-    [client, navigate, session, updateSession, appearance, setAppearance, lastWorkspace, presentation],
+    () => ({ client, navigate, session, setSession: updateSession, leave: (url: string) => window.location.assign(url), appearance, setAppearance, lastWorkspace, setLastWorkspace, notice, presentation, setPresentation }),
+    [client, navigate, session, updateSession, appearance, setAppearance, lastWorkspace, notice, presentation],
   )
 
   let page
@@ -169,9 +172,15 @@ export function App() {
     case '/shortcuts':
       page = <ShortcutsPage />
       break
+    case '/auth/invite':
+      page = <InvitePage />
+      break
     default:
       page = <LoginPage />
   }
+  // A temporary-password sign-in yields a restricted session that the server refuses
+  // for everything except replacing the password, so no other page is rendered.
+  if (session?.passwordChangeRequired && path !== '/auth/invite') page = <EnrollmentPage />
 
   return (
     <AppContext.Provider value={ctx}>

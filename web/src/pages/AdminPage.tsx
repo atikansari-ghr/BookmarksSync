@@ -4,9 +4,11 @@ import { Busy } from '../components/common'
 import { Panel, TabPanel, Tabs, Workspace } from '../components/Workspace'
 import { AdminBackups } from '../components/AdminBackups'
 import { AdminNetworkPolicy } from '../components/AdminNetworkPolicy'
+import { AdminGeoDatabase } from '../components/AdminGeoDatabase'
 import { AdminNotifications } from '../components/AdminNotifications'
 import { AdminSiteIcons } from '../components/AdminSiteIcons'
 import { AdminUpdates } from '../components/AdminUpdates'
+import { AdminUsers } from '../components/AdminUsers'
 import { useApp } from '../context'
 import type { NavKey } from '../shell/nav'
 
@@ -51,7 +53,7 @@ export function AdminPage({ section = 'overview' }: { section?: string }) {
 function Admin({ section }: { section: AdminSection }) {
   switch (section) {
     case 'overview': return <Overview />
-    case 'users': return <Accounts />
+    case 'users': return <AdminUsers />
     case 'security': return <SecurityAccess />
     case 'activity': return <ActivityLog />
     case 'notifications': return <AdminNotifications />
@@ -62,10 +64,10 @@ function Admin({ section }: { section: AdminSection }) {
 }
 
 function SecurityAccess() {
-  const [tab, setTab] = useState<'policy'>('policy')
+  const [tab, setTab] = useState<'policy' | 'geodb'>('policy')
   return <>
-    <Tabs label="Security and access" value={tab} onChange={setTab} tabs={[{ value: 'policy', label: 'Access policy' }]} />
-    <TabPanel value={tab}><AdminNetworkPolicy /></TabPanel>
+    <Tabs label="Security and access" value={tab} onChange={setTab} tabs={[{ value: 'policy', label: 'Access policy' }, { value: 'geodb', label: 'Country database' }]} />
+    <TabPanel value={tab}>{tab === 'policy' ? <AdminNetworkPolicy /> : <AdminGeoDatabase />}</TabPanel>
   </>
 }
 
@@ -181,51 +183,6 @@ function ActivityLog() {
   </Panel>
 }
 
-function Accounts() {
-  const { client } = useApp()
-  const [users, setUsers] = useState<AdminUser[]>([])
-  const [userDefaults, setUserDefaults] = useState<Record<number, string>>({})
-  const [busy, setBusy] = useState(true)
-  const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
-  useEffect(() => {
-    let live = true
-    void loadAllUsers(client).then((u) => {
-      if (!live) return
-      setUsers(u)
-      setUserDefaults(Object.fromEntries(u.map((user) => [user.id, styleDefaultOf(user)])))
-    }).catch((e: unknown) => { if (live) setError(e instanceof ApiError ? e.message : 'Accounts could not be loaded.') })
-      .finally(() => { if (live) setBusy(false) })
-    return () => { live = false }
-  }, [client])
-  async function setStyleDefault(user: AdminUser, style: string) {
-    const previous = userDefaults[user.id] ?? ''
-    setError(''); setNotice('')
-    setUserDefaults((prev) => ({ ...prev, [user.id]: style }))
-    try {
-      await client.request('PATCH', `/api/v1/admin/users/${user.id}/settings`, { 'ui.style': style || null })
-      setNotice(style ? `Style default saved for ${user.username}.` : `Style default cleared for ${user.username}.`)
-    } catch (e) {
-      setUserDefaults((current) => current[user.id] === style ? { ...current, [user.id]: previous } : current)
-      setError(e instanceof ApiError ? e.message : 'User default could not be saved.')
-    }
-  }
-  return <>
-    {error && <p className="error" role="alert">{error}</p>}
-    {notice && <p className="success" role="status">{notice}</p>}
-    <Panel title="Accounts" intro="A style default applies until the person picks their own style.">
-      {busy ? <Busy label="Loading accounts" /> : <div className="admin-table-wrap"><table className="admin-table responsive"><thead><tr><th>Account</th><th>Status</th><th>Bookmarks</th><th>Folders</th><th>Storage</th><th>Connections</th><th>Style default</th></tr></thead>
-        <tbody>{users.map((user) => <tr key={user.id}><th scope="row">{user.username}{user.isAdmin ? ' · Admin' : ''}</th><td data-label="Status">{user.active ? 'Active' : 'Suspended'}</td><td data-label="Bookmarks">{user.bookmarkCount}</td><td data-label="Folders">{user.folderCount}</td><td data-label="Storage">{formatBytes(user.storageBytes)}</td><td data-label="Connections">{user.connectionCount}</td><td data-label="Style default"><select aria-label={`Style default for ${user.username}`} value={userDefaults[user.id] ?? ''} onChange={(e) => void setStyleDefault(user, e.target.value)}><option value="">Hybrid (standard)</option><option value="clean">Clean</option><option value="glass">Glass</option><option value="hybrid">Hybrid</option></select></td></tr>)}</tbody>
-      </table></div>}
-    </Panel>
-  </>
-}
-
-function styleDefaultOf(user: AdminUser) {
-  if (user.styleDefault) return user.styleDefault
-  return ({ classic: 'clean', 'ocean-glass': 'glass', 'midnight-glass': 'glass', 'warm-glass': 'glass' } as Record<string, string>)[user.themeDefault ?? ''] ?? ''
-}
-
 function Branding() {
   const { client, presentation, setPresentation } = useApp()
   const [branding, setBranding] = useState<Branding>(defaults)
@@ -312,6 +269,6 @@ function Branding() {
 function Metric({ label, value }: { label: string; value: string }) { return <div className="admin-metric"><span className="muted small">{label}</span><strong>{value}</strong></div> }
 function BrandText({ label, setting, maxLength, value, set }: { label: string; setting: string; maxLength: number; value: Branding; set: (k: string, v: string) => void }) { return <label className="field"><span>{label}</span><input maxLength={maxLength} value={value[setting] ?? ''} onChange={(e) => set(setting, e.target.value)} /></label> }
 function BrandColor({ label, setting, value, set }: { label: string; setting: string; value: Branding; set: (k: string, v: string) => void }) { return <label className="field"><span>{label} (hex)</span><input aria-label={label} pattern="#[0-9a-fA-F]{6}" maxLength={7} value={value[setting] ?? ''} onChange={(e) => set(setting, e.target.value)} /></label> }
-function formatBytes(value: number) { if (!value) return '0 B'; const n = Math.floor(Math.log(value) / Math.log(1024)); return `${(value / 1024 ** n).toLocaleString(undefined, { maximumFractionDigits: n ? 1 : 0 })} ${['B','KB','MB','GB','TB'][n]}` }
 function formatDuration(seconds: number) { const days = Math.floor(seconds / 86400); const hours = Math.floor((seconds % 86400) / 3600); return days ? `${days}d ${hours}h` : `${hours}h ${Math.floor(seconds % 3600 / 60)}m` }
-function activityLabel(action: string) { return ({ user_created: 'User created', user_updated: 'User updated', user_settings_updated: 'User defaults updated', system_settings_updated: 'System settings updated', software_update_approved: 'Software update approved', branding_asset_uploaded: 'Branding image uploaded', connection_revoked: 'Browser connection revoked', password_reset: 'Password reset', factor_reset: 'Sign-in factors reset', geolite_configured: 'GeoLite settings updated', geolite_cleared: 'GeoLite credentials removed', geolite_update_requested: 'GeoLite update requested' } as Record<string, string>)[action] ?? 'Administrative event' }
+function activityLabel(action: string) { return ({ user_created: 'User created', user_updated: 'User updated', user_settings_updated: 'User defaults updated', system_settings_updated: 'System settings updated', software_update_approved: 'Software update approved', branding_asset_uploaded: 'Branding image uploaded', connection_revoked: 'Browser connection revoked', password_reset: 'Password reset', factor_reset: 'Sign-in factors reset', } as Record<string, string>)[action] ?? 'Administrative event' }
+function formatBytes(value: number) { if (!value) return '0 B'; const n = Math.floor(Math.log(value) / Math.log(1024)); return `${(value / 1024 ** n).toLocaleString(undefined, { maximumFractionDigits: n ? 1 : 0 })} ${['B', 'KB', 'MB', 'GB', 'TB'][n]}` }

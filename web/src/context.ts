@@ -16,6 +16,8 @@ export interface AppContextValue {
   /** An administrator's saved last workspace ("admin" or "bookmarks"), once loaded. */
   lastWorkspace: string | undefined
   setLastWorkspace: (v: string) => void
+  /** A one-time message passed with the last navigation (shown by the workspace frame). */
+  notice: string
   presentation: PublicPresentation
   setPresentation: (v: PublicPresentation) => void
 }

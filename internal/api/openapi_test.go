@@ -241,7 +241,7 @@ func TestOpenAPIOperationsDocumentSuccessContracts(t *testing.T) {
 		"finishPasskeyLogin": true, "finishPasskeyRegistration": true,
 		"renamePasskey": true, "adminResetPassword": true, "adminResetFactors": true,
 		"importBookmarks": true, "moveBookmarks": true, "submitLinkCheck": true,
-		"adminUploadBrandingAsset":  true,
+		"adminUploadBrandingAsset": true, "adminUpdateGeoIPSettings": true, "adminUploadGeoIPDatabase": true,
 		"adminUpdateBackupSchedule": true, "adminCreateBackupDestination": true,
 		"adminUpdateBackupDestination": true, "adminTestBackupDestination": true,
 		"adminUpdateNotifications": true, "adminTestNotification": true,
@@ -252,7 +252,7 @@ func TestOpenAPIOperationsDocumentSuccessContracts(t *testing.T) {
 		"markMyAlertsRead": true, "updateMyAlertPreferences": true, "adminUpdateAlertSettings": true,
 		"renameTag": true, "mergeTags": true, "deleteTags": true, "assignTags": true,
 		"createShortcut": true, "updateShortcut": true, "launchShortcut": true,
-		"inspectInvitation": true, "acceptInvitation": true, "completeEnrollment": true,
+		"inspectInvitation": true, "acceptInvitation": true, "beginPasskeyLogin": true, "completeEnrollment": true,
 		"adminResendInvitation": true, "adminUpdateProfile": true,
 		"adminUpdateSiteIcons": true, "adminRefreshSiteIcons": true,
 	}
@@ -269,7 +269,7 @@ func TestOpenAPIOperationsDocumentSuccessContracts(t *testing.T) {
 		"get /auth/totp":                 {"200"}, "post /auth/totp/enroll": {"200"},
 		"post /auth/totp/confirm": {"200"}, "post /auth/totp/disable": {"200"},
 		"post /auth/recovery-codes":      {"200"},
-		"post /auth/passkey/login/begin": {"200"}, "post /auth/passkey/login/finish": {"200"},
+		"post /auth/passkey/login/begin": {"200"}, "get /auth/remembered-account": {"200"}, "post /auth/passkey/login/finish": {"200"},
 		"get /auth/passkeys": {"200"}, "post /auth/passkeys/register/begin": {"200"},
 		"post /auth/passkeys/register/finish": {"201"},
 		"patch /auth/passkeys/{id}":           {"204"}, "delete /auth/passkeys/{id}": {"200"},
@@ -331,6 +331,7 @@ func TestOpenAPIOperationsDocumentSuccessContracts(t *testing.T) {
 		"get /admin/network-policy":       {"200"}, "post /admin/network-policy": {"202"}, "post /admin/network-policy/preview": {"200"},
 		"post /admin/network-policy/undo": {"202"}, "post /admin/network-policy/{id}/confirm": {"200"}, "post /admin/network-policy/{id}/cancel": {"200"},
 		"get /admin/network-policy/revisions": {"200"},
+		"get /admin/geoip":                    {"200"}, "put /admin/geoip/settings": {"200"}, "post /admin/geoip/update": {"202"}, "post /admin/geoip/upload": {"200"},
 	}
 	seenBodies := map[string]bool{}
 	for path, methods := range spec.Paths {

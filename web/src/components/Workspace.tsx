@@ -21,7 +21,8 @@ export function Workspace({ current, title, subtitle, actions, children }: {
   actions?: ReactNode
   children: ReactNode
 }) {
-  const { client, navigate, session, setSession, lastWorkspace, setLastWorkspace } = useApp()
+  const { client, navigate, session, setSession, lastWorkspace, setLastWorkspace, notice } = useApp()
+  const [shownNotice, setShownNotice] = useState(current === 'account' ? '' : notice)
   const [ready, setReady] = useState(session !== null)
   const [failed, setFailed] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -170,7 +171,15 @@ export function Workspace({ current, title, subtitle, actions, children }: {
               <p>Administration is only available to administrator accounts.</p>
               <p><a href="/dashboard" onClick={go('/dashboard')}>Go to My Bookmarks</a></p>
             </section>
-          ) : children}
+          ) : <>
+            {shownNotice && (
+              <p className="notice" role="status">
+                {shownNotice}
+                <button type="button" className="link-button" onClick={() => setShownNotice('')} aria-label="Dismiss message">Dismiss</button>
+              </p>
+            )}
+            {children}
+          </>}
         </main>
         <Footer />
       </div>

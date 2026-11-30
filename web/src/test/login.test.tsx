@@ -27,7 +27,8 @@ describe('login page', () => {
     expect(screen.getByLabelText('Password')).toHaveAttribute('type', 'password')
     expect(screen.queryByText(/email/i)).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /forgot/i })).not.toBeInTheDocument()
-    expect(screen.queryByLabelText(/remember/i)).not.toBeInTheDocument()
+    // The only "remember" option is the opt-in, unchecked remembered-account picker.
+    expect(screen.getByLabelText('Remember this account on this browser')).not.toBeChecked()
     expect(screen.queryByRole('button', { name: /theme|dark|light/i })).not.toBeInTheDocument()
     expect(screen.getByText(/ask your administrator to reset it/i)).toBeInTheDocument()
     expect(screen.getByText('Accounts are created by your administrator.')).toBeInTheDocument()

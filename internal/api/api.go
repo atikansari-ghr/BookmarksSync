@@ -40,6 +40,9 @@ func BodyLimit(r *http.Request) int64 {
 	if r.Method == http.MethodPost && r.URL.Path == "/api/v1/import" {
 		return importBodyLimit
 	}
+	if r.Method == http.MethodPost && r.URL.Path == geoipPrefix+"/upload" {
+		return geoipUploadLimit
+	}
 	if r.Method == http.MethodPost && r.URL.Path == "/api/v1/admin/settings/assets" {
 		return (2 << 20) + (64 << 10)
 	}
@@ -264,6 +267,9 @@ type Options struct {
 	// (optional: without them those routes answer 503).
 	NetworkPolicy NetworkPolicy
 	NetworkGate   NetworkGate
+	// GeoIP manages the MaxMind country database (optional: without it those routes
+	// answer 503).
+	GeoIP GeoIPUpdates
 }
 
 type RouteInfo struct {
@@ -300,6 +306,7 @@ type API struct {
 	alerts            *alerts.Service
 	networkPolicy     NetworkPolicy
 	networkGate       NetworkGate
+	geoip             GeoIPUpdates
 }
 
 var routePolicies = []RouteInfo{
@@ -400,6 +407,10 @@ var routePolicies = []RouteInfo{
 	{Method: "PATCH", Path: "/api/v1/admin/settings", Admin: true, Recent: true},
 	{Method: "GET", Path: "/api/v1/admin/network-access", Admin: true},
 	{Method: "GET", Path: "/api/v1/admin/network-policy", Admin: true},
+	{Method: "GET", Path: "/api/v1/admin/geoip", Admin: true},
+	{Method: "PUT", Path: "/api/v1/admin/geoip/settings", Admin: true, Recent: true},
+	{Method: "POST", Path: "/api/v1/admin/geoip/update", Admin: true, Recent: true},
+	{Method: "POST", Path: "/api/v1/admin/geoip/upload", Admin: true, Recent: true},
 	{Method: "POST", Path: "/api/v1/admin/network-policy", Admin: true, Recent: true},
 	{Method: "POST", Path: "/api/v1/admin/network-policy/preview", Admin: true, Recent: true},
 	{Method: "POST", Path: "/api/v1/admin/network-policy/undo", Admin: true, Recent: true},
@@ -438,7 +449,7 @@ func New(opts Options) (*API, error) {
 	if opts.AssetMu == nil {
 		opts.AssetMu = &sync.Mutex{}
 	}
-	return &API{auth: opts.Auth, ids: opts.Identity, bm: opts.Bookmarks, lc: opts.LinkChecks, icons: opts.SiteIcons, now: opts.Now, log: opts.Logger, system: opts.System, health: opts.Health, readiness: opts.Readiness, syncErrors: opts.SyncErrors, assetDir: opts.AssetDir, backups: opts.Backups, notifications: opts.Notifications, notificationUsers: opts.NotificationUsers, updateCatalog: opts.UpdateCatalog, updateApply: opts.UpdateApply, assetMu: opts.AssetMu, security: opts.Security, alerts: opts.Alerts, networkPolicy: opts.NetworkPolicy, networkGate: opts.NetworkGate, routes: append([]RouteInfo(nil), routePolicies...)}, nil
+	return &API{auth: opts.Auth, ids: opts.Identity, bm: opts.Bookmarks, lc: opts.LinkChecks, icons: opts.SiteIcons, now: opts.Now, log: opts.Logger, system: opts.System, health: opts.Health, readiness: opts.Readiness, syncErrors: opts.SyncErrors, assetDir: opts.AssetDir, backups: opts.Backups, notifications: opts.Notifications, notificationUsers: opts.NotificationUsers, updateCatalog: opts.UpdateCatalog, updateApply: opts.UpdateApply, assetMu: opts.AssetMu, security: opts.Security, alerts: opts.Alerts, networkPolicy: opts.NetworkPolicy, networkGate: opts.NetworkGate, geoip: opts.GeoIP, routes: append([]RouteInfo(nil), routePolicies...)}, nil
 }
 
 func (a *API) Routes() []RouteInfo { return append([]RouteInfo(nil), a.routes...) }
@@ -533,7 +544,7 @@ func (a *API) authorize(rt RouteInfo, next http.Handler) http.Handler {
 }
 
 func (a *API) serve(w http.ResponseWriter, r *http.Request, rt RouteInfo) {
-	if a.serveBrandingAsset(w, r) || a.servePresentation(w, r) || a.serveSiteIcons(w, r) || a.serveBookmarks(w, r) || a.serveFolders(w, r) || a.serveTags(w, r) || a.serveShortcuts(w, r) || a.serveDuplicates(w, r) || a.serveLinkChecks(w, r) || a.serveTrash(w, r) || a.serveShares(w, r) || a.serveMe(w, r) || a.serveTokens(w, r) || a.serveConnections(w, r) || a.serveBackups(w, r) || a.serveUserNotifications(w, r) || a.serveAlerts(w, r) || a.serveNotifications(w, r) || a.serveUpdates(w, r) || a.serveSecurity(w, r) || a.serveNetworkPolicy(w, r) || a.serveAccountAdmin(w, r) || a.serveAdmin(w, r) || a.serveTransfer(w, r) {
+	if a.serveBrandingAsset(w, r) || a.servePresentation(w, r) || a.serveSiteIcons(w, r) || a.serveBookmarks(w, r) || a.serveFolders(w, r) || a.serveTags(w, r) || a.serveShortcuts(w, r) || a.serveDuplicates(w, r) || a.serveLinkChecks(w, r) || a.serveTrash(w, r) || a.serveShares(w, r) || a.serveMe(w, r) || a.serveTokens(w, r) || a.serveConnections(w, r) || a.serveBackups(w, r) || a.serveUserNotifications(w, r) || a.serveAlerts(w, r) || a.serveNotifications(w, r) || a.serveUpdates(w, r) || a.serveSecurity(w, r) || a.serveNetworkPolicy(w, r) || a.serveGeoIP(w, r) || a.serveAccountAdmin(w, r) || a.serveAdmin(w, r) || a.serveTransfer(w, r) {
 		return
 	}
 	server.WriteError(w, http.StatusNotFound, "not_found", "route not found")

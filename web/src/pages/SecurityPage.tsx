@@ -5,6 +5,7 @@ import { Workspace } from '../components/Workspace'
 import { AppearanceSection } from '../sections/Appearance'
 import { LinkedAccountsSection } from '../sections/LinkedAccounts'
 import { PasskeysSection } from '../sections/Passkeys'
+import { ProfileSection } from '../sections/Profile'
 import { SessionsSection } from '../sections/Sessions'
 import { TokensSection } from '../sections/Tokens'
 import { TotpSection } from '../sections/Totp'
@@ -54,6 +55,7 @@ export function SecurityPage({ initialNotice }: { initialNotice?: string }) {
             <button type="button" className="link-button" onClick={() => setNotice('')} aria-label="Dismiss message">Dismiss</button>
           </p>
         )}
+        <ProfileSection />
         <AppearanceSection notify={notify} />
         <PasskeysSection notify={notify} />
         <TotpSection notify={notify} />

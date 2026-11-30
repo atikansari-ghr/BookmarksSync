@@ -10,20 +10,33 @@ function adminSession() {
   return s
 }
 
+const account = (over: Record<string, unknown> = {}) => ({ id: 2, username: 'sam', fullName: 'Sam Lee', email: null, role: 'user', active: true, isAdmin: false, state: 'active', passwordChangeRequired: false, temporaryPasswordExpiresAt: null, createdAt: '2026-11-01T12:00:00Z', lastSignInAt: null, lastContactAt: null, bookmarkCount: 12, folderCount: 4, storageBytes: 2048, connectionCount: 1, themeDefault: null, ...over })
+
 function policyState() {
   return { version: 3, confirmed: { id: 3, state: 'confirmed', kind: 'migrated', createdAt: '2026-11-20T12:00:00Z' }, policy: { geoEnabled: true, mode: 'allow', countries: ['IN', 'SA'], unknownCountry: 'deny', allowances: [], rules: [], timeZone: 'Asia/Riyadh' }, pending: null, database: { available: false, buildTime: null, edition: '' }, hostSettings: { source: 'environment', trustedProxyCount: 1, managementNetworkCount: 0, youAreInManagement: false }, connection: { ip: '192.0.2.1', viaTrustedProxy: true, decision: { allowed: true, reason: 'country_allowed', country: 'SA' } }, confirmWindowSeconds: 120, serverTime: '2026-11-20T12:00:00Z' }
+}
+
+function geoState(over: Record<string, unknown> = {}) {
+  return {
+    mode: 'app', writable: true, canStoreKey: true, editions: ['GeoLite2-Country', 'GeoIP2-Country'],
+    settings: { accountId: '', licenseKeySaved: false, edition: 'GeoLite2-Country', scheduleEnabled: true, weekday: 3, time: '03:00', timeZone: 'Asia/Riyadh' },
+    database: { available: false, buildTime: null, edition: '' }, active: null, lastSuccess: null, lastSuccessLocal: '', runs: [],
+    nextScheduled: null, nextScheduledLocal: '', errorMessages: { auth_failed: 'MaxMind rejected the account ID or license key' }, maxUploadBytes: 67108864, ...over,
+  }
 }
 
 function adminRoutes(): Record<string, Route> {
   return {
     'GET /api/v1/auth/session': { status: 200, body: adminSession() },
     'GET /api/v1/me/settings': { status: 200, body: { settings: {} } },
-    'GET /api/v1/admin/users': { status: 200, body: { users: [{ id: 2, username: 'sam', active: true, isAdmin: false, bookmarkCount: 12, folderCount: 4, storageBytes: 2048, connectionCount: 1 }], page: 0, limit: 50, hasMore: false } },
+    'GET /api/v1/admin/users': { status: 200, body: { users: [account()], page: 0, limit: 50, hasMore: false } },
     'GET /api/v1/admin/health': { status: 200, body: { cpuPercent: 12, memory: { totalBytes: 1000, usedBytes: 400, percent: 40 }, disk: null, uptimeSeconds: 1000, unavailable: ['disk'], dbReady: true, syncErrors: 2 } },
     'GET /api/v1/admin/updates': { status: 200, body: { installedCommit: 'dddddddddddddddddddddddddddddddddddddddd', updateAvailable: true, releases: [{ tag: 'build-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', commit: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', publishedAt: '2026-11-23T12:00:00Z', url: 'https://github.com/atikansari-ghr/BookmarksSync/releases/tag/build-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' }], latest: { tag: 'build-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', commit: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', publishedAt: '2026-11-23T12:00:00Z', url: 'https://github.com/atikansari-ghr/BookmarksSync/releases/tag/build-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' } } },
     'POST /api/v1/admin/updates/approve': { status: 202, body: { status: 'accepted', tag: 'build-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', job: 'bookmarksync-update-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' } },
     'GET /api/v1/admin/settings': { status: 200, body: { settings: { 'branding.app-title': 'BookmarksSync' } } },
     'GET /api/v1/admin/network-policy': { status: 200, body: policyState() },
+    'GET /api/v1/admin/geoip': { status: 200, body: geoState() },
+    'PUT /api/v1/admin/geoip/settings': { status: 200, body: geoState({ settings: { accountId: '123456', licenseKeySaved: true, edition: 'GeoLite2-Country', scheduleEnabled: true, weekday: 3, time: '03:00', timeZone: 'Asia/Riyadh' }, nextScheduledLocal: 'Wed 2026-12-02 03:00' }) },
     'GET /api/v1/admin/network-policy/revisions': { status: 200, body: { items: [{ id: 3, state: 'confirmed', kind: 'migrated', createdAt: '2026-11-20T12:00:00Z' }] } },
     'GET /api/v1/admin/activity': { status: 200, body: { items: [{ id: 1, actorId: 1, action: 'user_created', targetType: 'user', targetId: 2, createdAt: '2026-11-20T12:00:00Z' }] } },
     'GET /api/v1/admin/backups': { status: 200, body: { schedule: { weeklyEnabled: false, monthlyEnabled: false, timezone: 'Asia/Riyadh', weeklyDay: 0, weeklyHour: 3, weeklyMinute: 0, monthlyDay: 1, monthlyHour: 4, monthlyMinute: 0, weeklyRetention: 8, monthlyRetention: 12 }, destinations: [{ id: '0123456789abcdef0123456789abcdef', label: 'NAS', kind: 'rclone', reference: 'nas:bookmarks', enabled: true, encrypted: true, hasRecoveryKey: true }], runs: [], running: false } },
@@ -126,6 +139,35 @@ describe('admin workspace', () => {
     await waitFor(() => expect(api.find('POST', '/api/v1/admin/updates/approve')).toHaveLength(1))
     expect(api.find('POST', '/api/v1/admin/updates/approve')[0].body).toEqual({ tag: 'build-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' })
     expect(await screen.findByText(/was queued as/)).toBeInTheDocument()
+  })
+
+  it('saves MaxMind credentials without echoing the key and shows host-managed status', async () => {
+    go('/admin/security')
+    const api = mockServer(adminRoutes())
+    render(<App />)
+    fireEvent.click(await screen.findByRole('tab', { name: 'Country database' }))
+    await screen.findByRole('heading', { name: 'Country database' })
+    fireEvent.change(await screen.findByLabelText('MaxMind account ID'), { target: { value: '123456' } })
+    fireEvent.change(screen.getByLabelText('MaxMind license key'), { target: { value: 'abcdefghijklmnop_KEY' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+    await waitFor(() => expect(api.find('PUT', '/api/v1/admin/geoip/settings')).toHaveLength(1))
+    expect(api.find('PUT', '/api/v1/admin/geoip/settings')[0].body).toMatchObject({ accountId: '123456', licenseKey: 'abcdefghijklmnop_KEY', weekday: 3, time: '03:00', timeZone: 'Asia/Riyadh' })
+    expect(await screen.findByText(/stored encrypted and will not be shown again/)).toBeInTheDocument()
+    expect(screen.getByLabelText('MaxMind license key')).toHaveValue('')
+    expect(screen.getByText('Wed 2026-12-02 03:00')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Update now' })).toBeEnabled()
+  })
+
+  it('shows a host-managed country database as read-only', async () => {
+    const routes = adminRoutes()
+    routes['GET /api/v1/admin/geoip'] = { status: 200, body: geoState({ mode: 'host', database: { available: true, buildTime: '2026-11-25T00:00:00Z', edition: 'GeoLite2-Country' } }) }
+    go('/admin/security')
+    mockServer(routes)
+    render(<App />)
+    fireEvent.click(await screen.findByRole('tab', { name: 'Country database' }))
+    expect(await screen.findByText('The server host')).toBeInTheDocument()
+    expect(screen.queryByLabelText('MaxMind license key')).not.toBeInTheDocument()
+    expect(screen.getByText(/BOOKMARKSYNC_GEOIP_UPDATES=app/)).toBeInTheDocument()
   })
 
   it('previews and applies an access policy with confirmation', async () => {
@@ -280,16 +322,22 @@ describe('admin workspace', () => {
     expect(screen.getByLabelText('Supporting line')).toHaveAttribute('maxLength', '240')
   })
 
-  it('loads every administrator user page instead of silently truncating the account list', async () => {
+  it('pages through accounts on the server instead of loading every account at once', async () => {
     go('/admin/users')
     const routes = adminRoutes()
     routes['GET /api/v1/admin/users'] = (call) => call.query.get('page') === '1'
-      ? { status: 200, body: { users: [{ id: 3, username: 'lee', active: true, isAdmin: false, bookmarkCount: 0, folderCount: 2, storageBytes: 0, connectionCount: 0 }], page: 1, limit: 200, hasMore: false } }
-      : { status: 200, body: { users: [{ id: 2, username: 'sam', active: true, isAdmin: false, bookmarkCount: 12, folderCount: 4, storageBytes: 2048, connectionCount: 1 }], page: 0, limit: 200, hasMore: true } }
+      ? { status: 200, body: { users: [account({ id: 3, username: 'lee', fullName: '', bookmarkCount: 0, folderCount: 2, storageBytes: 0, connectionCount: 0 })], page: 1, limit: 25, hasMore: false } }
+      : { status: 200, body: { users: [account()], page: 0, limit: 25, hasMore: true } }
     const api = mockServer(routes)
+    const user = userEvent.setup()
     render(<App />)
+    await screen.findByText('sam')
+    expect(screen.queryByText('lee')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Next' }))
     expect(await screen.findByText('lee')).toBeInTheDocument()
-    expect(api.find('GET', '/api/v1/admin/users').map((call) => call.query.get('page'))).toEqual(['0', '1'])
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
+    expect(api.find('GET', '/api/v1/admin/users').map((call) => [call.query.get('page'), call.query.get('limit')])).toEqual([['0', '25'], ['1', '25']])
   })
 
   it('saves branding preferences', async () => {
@@ -305,7 +353,7 @@ describe('admin workspace', () => {
   it('saves per-user style defaults and shows a carried-over theme default as its style', async () => {
     go('/admin/users')
     const routes = adminRoutes()
-    routes['GET /api/v1/admin/users'] = { status: 200, body: { users: [{ id: 2, username: 'sam', active: true, isAdmin: false, bookmarkCount: 12, folderCount: 4, storageBytes: 2048, connectionCount: 1, themeDefault: 'warm-glass', styleDefault: null }], page: 0, limit: 200, hasMore: false } }
+    routes['GET /api/v1/admin/users'] = { status: 200, body: { users: [account({ themeDefault: 'warm-glass', styleDefault: null })], page: 0, limit: 25, hasMore: false } }
     const api = mockServer(routes)
     render(<App />)
     const style = await screen.findByLabelText('Style default for sam')
