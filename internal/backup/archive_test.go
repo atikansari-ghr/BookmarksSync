@@ -445,3 +445,55 @@ func TestInspectRejectsChecksumMismatch(t *testing.T) {
 		t.Fatal("Inspect accepted an entry with a bad checksum")
 	}
 }
+
+func TestCreateIncludesReferencedProfilePhotosOnly(t *testing.T) {
+	dir := t.TempDir()
+	db, err := database.Open(context.Background(), filepath.Join(dir, "bookmarksync.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := config.SaveRuntime(config.RuntimePath(dir), config.RuntimeConfig{ListenAddr: "127.0.0.1:8080"}); err != nil {
+		t.Fatal(err)
+	}
+	id := "0123456789abcdef0123456789abcdef"
+	orphan := "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+	photoDir := filepath.Join(dir, "profile-photos")
+	if err := os.Mkdir(photoDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{id + ".jpg": "photo-bytes", orphan + ".png": "orphan"} {
+		if err := os.WriteFile(filepath.Join(photoDir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.SQL().Exec(`INSERT INTO users(username,password_hash,is_admin,active,created_at,photo_id) VALUES('alice','x',0,1,1,?)`, id); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(t.TempDir(), "photos.zip")
+	result, err := Create(context.Background(), Options{DB: db, DataDir: dir, Output: archive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Manifest.Entries) != 3 {
+		t.Fatalf("entries = %#v; expected only the referenced photo", result.Manifest.Entries)
+	}
+	restored := filepath.Join(t.TempDir(), "restored")
+	if err := Restore(context.Background(), archive, restored); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(restored, "profile-photos", id+".jpg")); err != nil || string(got) != "photo-bytes" {
+		t.Fatalf("restored photo = %q (%v)", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(restored, "profile-photos", orphan+".png")); !os.IsNotExist(err) {
+		t.Fatalf("orphan photo was included: %v", err)
+	}
+
+	// A reference whose file is gone fails the backup instead of silently dropping it.
+	if err := os.Remove(filepath.Join(photoDir, id+".jpg")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Create(context.Background(), Options{DB: db, DataDir: dir, Output: filepath.Join(t.TempDir(), "missing.zip")}); err == nil || !strings.Contains(err.Error(), "profile photo is missing") {
+		t.Fatalf("backup with a missing photo: %v", err)
+	}
+}

@@ -98,7 +98,7 @@ func userJSON(u identity.UserInfo) map[string]any {
 	return map[string]any{"id": u.ID, "username": u.Username, "fullName": u.FullName, "email": nilIfEmpty(u.Email), "role": role,
 		"isAdmin": u.IsAdmin, "active": u.Active, "state": u.State, "passwordChangeRequired": u.PasswordChangeRequired,
 		"temporaryPasswordExpiresAt": timeOrNil(u.PasswordExpiresAt), "createdAt": u.CreatedAt,
-		"lastSignInAt": timeOrNil(u.LastSignInAt), "lastContactAt": timeOrNil(u.LastContactAt)}
+		"lastSignInAt": timeOrNil(u.LastSignInAt), "lastContactAt": timeOrNil(u.LastContactAt), "photoUrl": profilePhotoURL(u.PhotoID)}
 }
 func nilIfEmpty(s string) any {
 	if s == "" {
@@ -197,7 +197,7 @@ func (a *API) serveMe(w http.ResponseWriter, r *http.Request) bool {
 		if err != nil {
 			writeDomainError(w, err)
 		} else {
-			writeJSON(w, 200, map[string]any{"id": u.ID, "username": u.Username, "fullName": u.FullName, "email": nilIfEmpty(u.Email), "isAdmin": u.IsAdmin, "createdAt": u.CreatedAt})
+			writeJSON(w, 200, map[string]any{"id": u.ID, "username": u.Username, "fullName": u.FullName, "email": nilIfEmpty(u.Email), "isAdmin": u.IsAdmin, "createdAt": u.CreatedAt, "photoUrl": profilePhotoURL(u.PhotoID)})
 		}
 		return true
 	case "/api/v1/me/dashboard":
