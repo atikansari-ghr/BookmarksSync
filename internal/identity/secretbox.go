@@ -181,3 +181,24 @@ func (b *secretBox) open(sealed []byte, binding string) ([]byte, error) {
 func WithInstanceKey(key []byte) Option {
 	return func(s *Service) { s.box, _ = newSecretBox(key) }
 }
+
+// SecretBox seals other application-owned secrets (such as the MaxMind license key)
+// under the same instance key. Each caller supplies its own binding string so a
+// ciphertext cannot be moved to another purpose.
+type SecretBox struct{ box *secretBox }
+
+// NewSecretBox returns a SecretBox for a valid instance key.
+func NewSecretBox(key []byte) (*SecretBox, error) {
+	b, err := newSecretBox(key)
+	if err != nil {
+		return nil, err
+	}
+	return &SecretBox{box: b}, nil
+}
+
+func (s *SecretBox) Seal(plain []byte, binding string) ([]byte, error) {
+	return s.box.seal(plain, binding)
+}
+func (s *SecretBox) Open(sealed []byte, binding string) ([]byte, error) {
+	return s.box.open(sealed, binding)
+}

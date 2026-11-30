@@ -390,3 +390,20 @@ func TestNetworkBlocksAndUnblockRecoverLockedOutAddresses(t *testing.T) {
 		t.Fatalf("CLI unblock audit rows = %d (%v), want 2", n, err)
 	}
 }
+
+func TestNetworkImportGeoInstallsIntoTheServerManagedPath(t *testing.T) {
+	dataDir := t.TempDir()
+	var out, errb strings.Builder
+	code := run(context.Background(), []string{"network", "import-geo", "--file", "../../internal/network/testdata/GeoLite2-Country-Test.mmdb", "--data-dir", dataDir}, strings.NewReader(""), &out, &errb, func(string) string { return "" })
+	if code != 0 || !strings.Contains(out.String(), "GeoLite2-Country installed") {
+		t.Fatalf("code=%d out=%q err=%q", code, out.String(), errb.String())
+	}
+	if _, err := os.Stat(filepath.Join(dataDir, "geoip", "GeoLite2-Country.mmdb")); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errb.Reset()
+	if code := run(context.Background(), []string{"network", "import-geo", "--file", "admin_test.go", "--data-dir", dataDir}, strings.NewReader(""), &out, &errb, func(string) string { return "" }); code == 0 {
+		t.Fatal("invalid file was imported")
+	}
+}
