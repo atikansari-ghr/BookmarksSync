@@ -23,8 +23,4 @@ func TestAdminNetworkStatusTracksReloadedCountryDatabase(t *testing.T) {
 	if second.Code != 200 || decode(t, second)["geoDatabaseAvailable"] != true || decode(t, second)["geoDatabaseBuildTime"] != built.Format(time.RFC3339) {
 		t.Fatalf("refreshed status: %s", second.Body.String())
 	}
-	updated := e.do("PATCH", "/api/v1/admin/network-access", map[string]any{"mode": "allow", "countries": []string{"GB"}}, admin.mods()...)
-	if updated.Code != 200 || decode(t, updated)["geoDatabaseAvailable"] != true {
-		t.Fatalf("updated policy status: %s", updated.Body.String())
-	}
 }

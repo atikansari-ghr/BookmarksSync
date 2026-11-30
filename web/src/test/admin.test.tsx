@@ -10,6 +10,10 @@ function adminSession() {
   return s
 }
 
+function policyState() {
+  return { version: 3, confirmed: { id: 3, state: 'confirmed', kind: 'migrated', createdAt: '2026-11-20T12:00:00Z' }, policy: { geoEnabled: true, mode: 'allow', countries: ['IN', 'SA'], unknownCountry: 'deny', allowances: [], rules: [], timeZone: 'Asia/Riyadh' }, pending: null, database: { available: false, buildTime: null, edition: '' }, hostSettings: { source: 'environment', trustedProxyCount: 1, managementNetworkCount: 0, youAreInManagement: false }, connection: { ip: '192.0.2.1', viaTrustedProxy: true, decision: { allowed: true, reason: 'country_allowed', country: 'SA' } }, confirmWindowSeconds: 120, serverTime: '2026-11-20T12:00:00Z' }
+}
+
 function adminRoutes(): Record<string, Route> {
   return {
     'GET /api/v1/auth/session': { status: 200, body: adminSession() },
@@ -19,7 +23,8 @@ function adminRoutes(): Record<string, Route> {
     'GET /api/v1/admin/updates': { status: 200, body: { installedCommit: 'dddddddddddddddddddddddddddddddddddddddd', updateAvailable: true, releases: [{ tag: 'build-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', commit: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', publishedAt: '2026-11-23T12:00:00Z', url: 'https://github.com/atikansari-ghr/BookmarksSync/releases/tag/build-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' }], latest: { tag: 'build-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', commit: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', publishedAt: '2026-11-23T12:00:00Z', url: 'https://github.com/atikansari-ghr/BookmarksSync/releases/tag/build-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' } } },
     'POST /api/v1/admin/updates/approve': { status: 202, body: { status: 'accepted', tag: 'build-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', job: 'bookmarksync-update-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' } },
     'GET /api/v1/admin/settings': { status: 200, body: { settings: { 'branding.app-title': 'BookmarksSync' } } },
-    'GET /api/v1/admin/network-access': { status: 200, body: { mode: 'allow', countries: ['IN', 'SA'], geoDatabaseAvailable: false, geoDatabaseBuildTime: null, trustedProxyCount: 1 } },
+    'GET /api/v1/admin/network-policy': { status: 200, body: policyState() },
+    'GET /api/v1/admin/network-policy/revisions': { status: 200, body: { items: [{ id: 3, state: 'confirmed', kind: 'migrated', createdAt: '2026-11-20T12:00:00Z' }] } },
     'GET /api/v1/admin/activity': { status: 200, body: { items: [{ id: 1, actorId: 1, action: 'user_created', targetType: 'user', targetId: 2, createdAt: '2026-11-20T12:00:00Z' }] } },
     'GET /api/v1/admin/backups': { status: 200, body: { schedule: { weeklyEnabled: false, monthlyEnabled: false, timezone: 'Asia/Riyadh', weeklyDay: 0, weeklyHour: 3, weeklyMinute: 0, monthlyDay: 1, monthlyHour: 4, monthlyMinute: 0, weeklyRetention: 8, monthlyRetention: 12 }, destinations: [{ id: '0123456789abcdef0123456789abcdef', label: 'NAS', kind: 'rclone', reference: 'nas:bookmarks', enabled: true, encrypted: true, hasRecoveryKey: true }], runs: [], running: false } },
     'GET /api/v1/admin/notifications': { status: 200, body: { smtp: { host: '', port: 587, tlsMode: 'starttls', from: '', recipient: '', configured: false, authenticationConfigured: false }, telegram: { configured: false, chatConfigured: false }, adminAlerts: { backupSuccess: false, backupFailure: false, security: false }, deliveryFailures: 0, userDeliveryFailures: 0 } },
@@ -28,7 +33,7 @@ function adminRoutes(): Record<string, Route> {
     'GET /api/v1/admin/site-icons': { status: 200, body: { enabled: false, origins: 4, cached: 2, missing: 1, blocked: 1, pending: 0, due: 0, cacheBytes: 2048, fetchAttempts: 0, lastScanAt: null, lastFullScanAt: null, lastRefreshAt: null } },
     'PATCH /api/v1/admin/site-icons': { status: 200, body: { enabled: true, origins: 4, cached: 2, missing: 1, blocked: 1, pending: 0, due: 0, cacheBytes: 2048, fetchAttempts: 0, lastScanAt: null, lastFullScanAt: null, lastRefreshAt: null } },
     'GET /api/v1/admin/security/settings': { status: 200, body: { settings: { failureThreshold: 20, failureWindowMinutes: 60, blockMinutes: 60, auditRetentionDays: 365, trafficEnabled: true, trafficRetentionDays: 90 }, auditKeptForever: false } },
-    'GET /api/v1/admin/security/blocks': { status: 200, body: { items: [], yourAddress: '192.0.2.1' } },
+    'GET /api/v1/admin/security/blocks': { status: 200, body: { items: [], yourAddress: '192.0.2.99' } },
     'GET /api/v1/admin/security/audit': { status: 200, body: { items: [], nextBefore: null, retentionDays: 365 } },
     'GET /api/v1/admin/security/traffic': { status: 200, body: { summary: { from: '2026-11-20T12:00:00Z', to: '2026-11-21T12:00:00Z', total: 0, byCategory: [], byStatus: [], byDecision: [], byCountry: [], syncErrors: 0, hourly: [], authOutcomes: {} }, recorder: { enabled: true, recordedRequests: 0, droppedRequests: 0, pendingKeys: 0, flushes: 0, flushErrors: 0, lastFlushMillis: 0, failureAuditDropped: 0, trackedAddresses: 0, activeBlocksCached: 0 } } },
     'POST /api/v1/admin/site-icons/refresh': { status: 202, body: { queued: 1 } },
@@ -38,7 +43,9 @@ function adminRoutes(): Record<string, Route> {
     'POST /api/v1/admin/backups/destinations': { status: 201, body: { id: 'abcdef0123456789abcdef0123456789' } },
     'POST /api/v1/admin/backups/run': { status: 202, body: { batchId: '0123456789abcdef0123456789abcdef', status: 'accepted' } },
     'PATCH /api/v1/admin/settings': { status: 200, body: { settings: {} } },
-    'PATCH /api/v1/admin/network-access': { status: 200, body: { mode: 'allow', countries: ['GB'], geoDatabaseAvailable: true, geoDatabaseBuildTime: null, trustedProxyCount: 1 } },
+    'POST /api/v1/admin/network-policy': { status: 202, body: { ...policyState(), pending: { id: 4, state: 'pending', kind: 'apply', createdAt: '2026-11-20T12:00:00Z', confirmBy: '2026-11-20T12:02:00Z', secondsLeft: 120, policy: { ...policyState().policy, mode: 'block', countries: ['GB', 'US'] } } } },
+    'POST /api/v1/admin/network-policy/preview': { status: 200, body: { you: { ip: '192.0.2.1', current: { allowed: true, reason: 'country_allowed', country: 'SA' }, proposed: { allowed: true, reason: 'country_allowed', country: 'SA' } }, test: { ip: '198.51.100.7', current: { allowed: false, reason: 'country_denied', country: 'US' }, proposed: { allowed: false, reason: 'country_denied', country: 'US' } }, warnings: [] } },
+    'POST /api/v1/admin/network-policy/4/confirm': { status: 200, body: policyState() },
     'POST /api/v1/admin/settings/assets': { status: 201, body: { url: '/api/v1/auth/presentation/assets/0123456789abcdef0123456789abcdef' } },
     'GET /api/v1/admin/users/2/settings': { status: 200, body: { settings: {} } },
     'PATCH /api/v1/admin/users/2/settings': { status: 200, body: { settings: { 'ui.theme': 'midnight-glass' } } },
@@ -105,26 +112,51 @@ describe('admin workspace', () => {
     expect(await screen.findByText(/was queued as/)).toBeInTheDocument()
   })
 
-  it('saves country access rules and shows sanitized GeoIP status', async () => {
+  it('previews and applies an access policy with confirmation', async () => {
     const api = mockServer(adminRoutes())
     render(<App />)
-    await screen.findByRole('heading', { name: 'Country access' })
-    expect(screen.getByText(/GeoIP database: not available/)).toBeInTheDocument()
+    await screen.findByRole('heading', { name: /Security & Access/ })
+    expect(await screen.findByText('192.0.2.1')).toBeInTheDocument()
+    expect(screen.getByText('Through a trusted proxy')).toBeInTheDocument()
+    expect(screen.getByText('Not available')).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('Country rule'), { target: { value: 'block' } })
     fireEvent.change(screen.getByLabelText('Country codes'), { target: { value: 'gb, us' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save country access' }))
-    await waitFor(() => expect(api.find('PATCH', '/api/v1/admin/network-access')).toHaveLength(1))
-    expect(api.find('PATCH', '/api/v1/admin/network-access')[0].body).toEqual({ mode: 'block', countries: ['GB', 'US'] })
+    fireEvent.click(screen.getByRole('button', { name: 'Add rule' }))
+    fireEvent.change(screen.getByLabelText('Rule 1 address'), { target: { value: '203.0.113.0/24' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add allowance' }))
+    fireEvent.change(screen.getByLabelText('Allowance 1 country'), { target: { value: 'US' } })
+    fireEvent.change(screen.getByLabelText('Allowance 1 start'), { target: { value: '2026-12-01T09:00' } })
+    fireEvent.change(screen.getByLabelText('Allowance 1 end'), { target: { value: '2026-12-02T09:00' } })
+    fireEvent.change(screen.getByLabelText('Allowance 1 reason'), { target: { value: 'Trip' } })
+    fireEvent.change(screen.getByLabelText('Test address'), { target: { value: '198.51.100.7' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+    await waitFor(() => expect(api.find('POST', '/api/v1/admin/network-policy/preview')).toHaveLength(1))
+    expect(await screen.findByText(/198\.51\.100\.7: now/)).toBeInTheDocument()
+    const applied = adminRoutes()['POST /api/v1/admin/network-policy']
+    api.set('GET /api/v1/admin/network-policy', { ...(applied as { status: number; body: unknown }), status: 200 })
+    fireEvent.click(screen.getByRole('button', { name: 'Apply change' }))
+    await waitFor(() => expect(api.find('POST', '/api/v1/admin/network-policy')).toHaveLength(1))
+    expect(api.find('POST', '/api/v1/admin/network-policy')[0].body).toEqual({
+      baseVersion: 3, acceptLockoutRisk: false,
+      policy: { geoEnabled: true, mode: 'block', countries: ['gb', 'us'], unknownCountry: 'deny', timeZone: 'Asia/Riyadh',
+        rules: [{ action: 'block', cidr: '203.0.113.0/24', description: '', expiresAt: '' }],
+        allowances: [{ country: 'US', start: '2026-12-01T09:00', end: '2026-12-02T09:00', reason: 'Trip' }] },
+    })
+    expect(await screen.findByText(/A change is active and waiting for confirmation/)).toBeInTheDocument()
+    api.set('GET /api/v1/admin/network-policy', { status: 200, body: policyState() })
+    fireEvent.click(screen.getByRole('button', { name: 'Keep this change' }))
+    await waitFor(() => expect(api.find('POST', '/api/v1/admin/network-policy/4/confirm')).toHaveLength(1))
+    expect(await screen.findByText('Change kept.')).toBeInTheDocument()
   })
 
-  it('keeps other admin sections available if the network status request fails', async () => {
+  it('keeps other admin sections available if the access policy request fails', async () => {
     const routes = adminRoutes()
-    routes['GET /api/v1/admin/network-access'] = err(503, 'service_unavailable')
+    routes['GET /api/v1/admin/network-policy'] = err(503, 'network_policy_unavailable')
     mockServer(routes)
     render(<App />)
     expect(await screen.findByRole('heading', { name: 'Server health' })).toBeInTheDocument()
     expect(screen.getByText('sam')).toBeInTheDocument()
-    expect(await screen.findByText(/Country access status could not be loaded/)).toBeInTheDocument()
+    expect(await screen.findByText(/policy|unavailable|could not be loaded/i, { selector: '[role=alert]' })).toBeInTheDocument()
   })
 
   it('saves the backup schedule, tests a destination, and starts a manual run', async () => {

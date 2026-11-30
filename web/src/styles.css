@@ -303,7 +303,22 @@ a { color: var(--accent-text); }
 .health-pill.bad { background: var(--danger-bg); color: var(--danger); }
 .admin-health-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
 .admin-metric { min-width: 0; display: flex; flex-direction: column; gap: 4px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--glass-strong); }
-.admin-metric strong { overflow-wrap: anywhere; }
+.admin-metric strong, .admin-metric span { overflow-wrap: anywhere; }
+.netpol-fieldset { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 0; display: grid; gap: 10px; min-width: 0; }
+.netpol-fieldset legend { font-weight: 700; padding: 0 6px; }
+.netpol-check { display: flex; gap: 8px; align-items: flex-start; font-weight: 600; }
+.netpol-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; align-items: end; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--glass-strong); }
+.netpol-row .netpol-wide { grid-column: span 2; }
+.netpol-row-end { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
+.netpol-pending { display: grid; gap: 8px; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(180, 35, 24, 0.35); background: var(--danger-bg); }
+.netpol-preview { display: grid; gap: 6px; padding: 10px 12px; border-radius: 10px; background: var(--glass-strong); border: 1px solid var(--line); }
+.netpol-preview p { margin: 0; overflow-wrap: anywhere; }
+.netpol-warning { color: var(--danger); font-weight: 600; }
+.netpol-ok { color: var(--teal-strong); }
+.netpol-bad { color: var(--danger); }
+.netpol-history summary { cursor: pointer; font-weight: 700; }
+.netpol-code { white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px; border-radius: 10px; background: var(--glass-strong); border: 1px solid var(--line); font-size: .85rem; }
+@media (max-width: 520px) { .netpol-row .netpol-wide { grid-column: auto; } }
 .admin-table-wrap { overflow-x: auto; }
 .admin-table { width: 100%; min-width: 760px; border-collapse: collapse; font-size: .92rem; }
 .admin-table th, .admin-table td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); }

@@ -250,14 +250,17 @@ func serve(ctx context.Context, args []string, stderr io.Writer, getenv func(str
 	}
 	networkGate := &network.Gate{
 		TrustedProxies: cfg.TrustedProxies, ManagementCIDRs: cfg.ManagementCIDRs, Lookup: countryLookup, Logger: log,
-		LoadPolicy: func(policyCtx context.Context) (network.Policy, error) {
-			settings, err := ids.SystemSettings(policyCtx)
-			if err != nil {
-				return network.Policy{}, err
-			}
-			return network.PolicyFromSettings(settings)
-		},
 	}
+	// Versioned administrator access policy. The first revision is seeded from the
+	// earlier country settings so an upgrade keeps the effective access unchanged.
+	policyStore := network.NewPolicyStore(db.SQL(), func(policyCtx context.Context) (network.Policy, error) {
+		settings, err := ids.SystemSettings(policyCtx)
+		if err != nil {
+			return network.Policy{}, err
+		}
+		return network.PolicyFromSettings(settings)
+	})
+	networkGate.LoadAccessPolicy = policyStore.Effective
 	// Abuse protection, security audit and traffic aggregates. Blocks apply to every
 	// route, including management networks; CLI "network unblock" is the recovery path.
 	protection, err := security.New(ctx, db.SQL(), security.Options{Logger: log, Lookup: countryLookup, TrustedProxies: cfg.TrustedProxies})
@@ -269,6 +272,17 @@ func serve(ctx context.Context, args []string, stderr io.Writer, getenv func(str
 	protectionDone := make(chan struct{})
 	go func() { defer close(protectionDone); protection.Run(protectionCtx) }()
 	defer func() { stopProtection(); <-protectionDone }() // final flush before the database closes
+	policyExpiryDone := make(chan struct{})
+	go func() {
+		defer close(policyExpiryDone)
+		policyStore.RunExpiry(protectionCtx, 5*time.Second, func(r network.Revision) {
+			log.Warn("unconfirmed access policy change rolled back", "revision", r.ID)
+			if err := protection.Record(protectionCtx, security.Event{Event: "network_policy_rolled_back", Outcome: security.OutcomeFailure, TargetType: "system"}); err != nil {
+				log.Error("access policy rollback audit failed", "error", err.Error())
+			}
+		})
+	}()
+	defer func() { stopProtection(); <-policyExpiryDone }()
 	bm := bookmarks.New(db.SQL())
 	adapter := floccus.New(ids, bm, log)
 	adapter.SetFailureRecorder(protection)
@@ -317,10 +331,10 @@ func serve(ctx context.Context, args []string, stderr io.Writer, getenv func(str
 			updateApply = hostUpdater.Start
 			log.Info("host update approvals enabled")
 		}
-		apiH, err := api.New(api.Options{Auth: authH, Identity: ids, Bookmarks: bm, LinkChecks: lc, SiteIcons: siteIcons, Backups: backupAPI{manager: backupManager}, Notifications: notificationService, NotificationUsers: userNotificationService, UpdateCatalog: updateCatalog.List, UpdateApply: updateApply, AssetMu: assetMu, Logger: log, Health: health.New(cfg.DataDir), Readiness: db, SyncErrors: adapter.SyncErrors, AssetDir: filepath.Join(cfg.DataDir, "branding"), Security: protection, Alerts: alertService,
+		apiH, err := api.New(api.Options{Auth: authH, Identity: ids, Bookmarks: bm, LinkChecks: lc, SiteIcons: siteIcons, Backups: backupAPI{manager: backupManager}, Notifications: notificationService, NotificationUsers: userNotificationService, UpdateCatalog: updateCatalog.List, UpdateApply: updateApply, AssetMu: assetMu, Logger: log, Health: health.New(cfg.DataDir), Readiness: db, SyncErrors: adapter.SyncErrors, AssetDir: filepath.Join(cfg.DataDir, "branding"), Security: protection, Alerts: alertService, NetworkPolicy: policyStore, NetworkGate: networkGate,
 			System: api.SystemInfo{Version: version.Current().Version, Commit: version.Current().Commit, PublicOrigin: cfg.PublicOrigin,
 				PasskeysEnabled: passkeysEnabled, OIDCProviders: configuredOIDCNames(cfg.OIDCProviders),
-				GeoIPAvailable: geoDB.Available(), GeoIPBuildTime: geoBuildTime(geoDB), GeoIPStatus: func() (bool, time.Time) { return geoDB.Available(), geoDB.BuildTime() }, TrustedProxyCount: len(cfg.TrustedProxies)}})
+				GeoIPAvailable: geoDB.Available(), GeoIPBuildTime: geoBuildTime(geoDB), GeoIPStatus: func() (bool, time.Time) { return geoDB.Available(), geoDB.BuildTime() }, GeoIPEdition: geoDB.DatabaseType, TrustedProxyCount: len(cfg.TrustedProxies)}})
 		if err != nil {
 			_ = ln.Close()
 			return err

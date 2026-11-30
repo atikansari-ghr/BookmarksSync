@@ -7,9 +7,13 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"time"
 )
 
 type PolicyLoader func(context.Context) (Policy, error)
+
+// AccessPolicyLoader returns the effective administrator access policy.
+type AccessPolicyLoader func(context.Context) (AccessPolicy, error)
 
 // Gate enforces client-address rules before any application or built-in route.
 // LoadPolicy is called for each request so administrator changes and local CLI
@@ -18,8 +22,39 @@ type Gate struct {
 	TrustedProxies  []netip.Prefix
 	ManagementCIDRs []netip.Prefix
 	Lookup          CountryLookup
-	LoadPolicy      PolicyLoader
-	Logger          *slog.Logger
+	// LoadPolicy is the earlier country-only loader, kept for callers and tests that
+	// predate versioned policies. LoadAccessPolicy wins when both are set.
+	LoadPolicy       PolicyLoader
+	LoadAccessPolicy AccessPolicyLoader
+	Logger           *slog.Logger
+	Now              func() time.Time
+}
+
+// Policy returns the policy the gate would enforce now.
+func (g *Gate) Policy(ctx context.Context) (AccessPolicy, error) {
+	if g.LoadAccessPolicy != nil {
+		return g.LoadAccessPolicy(ctx)
+	}
+	policy := DefaultPolicy()
+	if g.LoadPolicy != nil {
+		var err error
+		if policy, err = g.LoadPolicy(ctx); err != nil {
+			return AccessPolicy{}, err
+		}
+	}
+	return AccessPolicyFromLegacy(policy).Normalize()
+}
+
+// Evaluator returns the evaluator for the gate's host-owned inputs.
+func (g *Gate) Evaluator() Evaluator {
+	return Evaluator{ManagementCIDRs: g.ManagementCIDRs, Lookup: g.Lookup}
+}
+
+func (g *Gate) now() time.Time {
+	if g.Now != nil {
+		return g.Now()
+	}
+	return time.Now()
 }
 
 // Middleware denies unknown or disallowed clients with the same generic response,
@@ -41,35 +76,49 @@ func (g *Gate) Middleware(next http.Handler) http.Handler {
 			writeAccessError(w, http.StatusForbidden, "access_denied", "access denied")
 			return
 		}
-		if contains(g.ManagementCIDRs, ip) {
-			request := r.Clone(r.Context())
-			request.RemoteAddr = net.JoinHostPort(ip.String(), "0")
-			next.ServeHTTP(w, request)
-			return
-		}
-		policy := DefaultPolicy()
-		if g.LoadPolicy != nil {
-			policy, err = g.LoadPolicy(r.Context())
-			if err != nil {
-				log.Warn("client access policy unavailable", "error", err.Error())
-				writeAccessError(w, http.StatusServiceUnavailable, "service_unavailable", "service unavailable")
+		policy, err := g.Policy(r.Context())
+		if err != nil {
+			// The host-owned management networks stay a recovery path even when the
+			// stored policy cannot be read.
+			if contains(g.ManagementCIDRs, ip) {
+				g.forward(next, w, r, ip)
 				return
 			}
-		}
-		allowed, err := CountryAllowed(ip, policy, g.ManagementCIDRs, g.Lookup)
-		if err != nil {
-			log.Warn("client access policy evaluation failed", "error", err.Error())
+			log.Warn("client access policy unavailable", "error", err.Error())
 			writeAccessError(w, http.StatusServiceUnavailable, "service_unavailable", "service unavailable")
 			return
 		}
-		if !allowed {
+		decision := g.Evaluator().Evaluate(ip, policy, g.now())
+		if !decision.Allowed {
 			writeAccessError(w, http.StatusForbidden, "access_denied", "access denied")
 			return
 		}
-		request := r.Clone(r.Context())
-		request.RemoteAddr = net.JoinHostPort(ip.String(), "0")
-		next.ServeHTTP(w, request)
+		g.forward(next, w, r, ip)
 	})
+}
+
+type clientInfoKey struct{}
+
+// ClientInfo describes how the gate resolved the current request's client.
+type ClientInfo struct {
+	IP netip.Addr
+	// ViaTrustedProxy is true when the TCP peer was a configured trusted proxy and the
+	// client address came from its X-Forwarded-For chain.
+	ViaTrustedProxy bool
+}
+
+// ClientInfoFrom returns the gate's resolution for r, if the gate handled it.
+func ClientInfoFrom(ctx context.Context) (ClientInfo, bool) {
+	info, ok := ctx.Value(clientInfoKey{}).(ClientInfo)
+	return info, ok
+}
+
+func (g *Gate) forward(next http.Handler, w http.ResponseWriter, r *http.Request, ip netip.Addr) {
+	peer, err := parsePeer(r.RemoteAddr)
+	info := ClientInfo{IP: ip, ViaTrustedProxy: err == nil && contains(g.TrustedProxies, peer.Unmap())}
+	request := r.Clone(context.WithValue(r.Context(), clientInfoKey{}, info))
+	request.RemoteAddr = net.JoinHostPort(ip.String(), "0")
+	next.ServeHTTP(w, request)
 }
 
 func writeAccessError(w http.ResponseWriter, status int, code, message string) {

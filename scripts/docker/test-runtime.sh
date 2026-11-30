@@ -111,7 +111,11 @@ def request(path, body=None, method=None, csrf=None):
         return json.load(response)
 assert request('/api/v1/version')['commit'] == 'isolated-runtime-test'
 state = request('/api/v1/auth/login', {"username": "runtime-test", "password": "disposable-runtime-password-123456"})
-request('/api/v1/admin/network-access', {"mode": "allow", "countries": ["GB"]}, "PATCH", state['csrfToken'])
+# Country policy changes are versioned: apply as pending, then confirm.
+policy = request('/api/v1/admin/network-policy')
+applied = request('/api/v1/admin/network-policy', {"baseVersion": policy['version'], "policy": {"geoEnabled": True, "mode": "allow", "countries": ["GB"], "unknownCountry": "deny"}}, "POST", state['csrfToken'])
+confirmed = request('/api/v1/admin/network-policy/%d/confirm' % applied['pending']['id'], None, "POST", state['csrfToken'])
+assert confirmed['pending'] is None and confirmed['policy']['countries'] == ["GB"], confirmed
 PY
 [[ $(status "http://$address/readyz" 81.2.69.160) = 403 ]]
 # Publish atomically while the same application container stays running.

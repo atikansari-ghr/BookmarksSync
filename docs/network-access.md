@@ -42,13 +42,32 @@ The same rules apply behind Nginx Proxy Manager, Pangolin, and Cloudflare Tunnel
 
 `BOOKMARKSYNC_MANAGEMENT_CIDRS` is an optional comma-separated list of explicit CIDR ranges that bypass country lookup. It is empty by default. This is for carefully controlled private administration paths; the server does not automatically exempt private, loopback, or link-local addresses. Behind a proxy, the CIDR must match the resolved client address, not the proxy's socket address.
 
-Administrators can change allow/block country rules under **Administration → Country access**. Changes apply to the next request. The page shows whether the database is available, its build date, and the number of configured trusted proxies; it never exposes local paths or proxy CIDRs. Changing rules can block the current session. Recover locally with:
+Administrators manage client access under **Administration → Security & Access: countries and networks**. The policy is stored in SQLite as numbered revisions and covers:
+
+- **Country filtering on/off.** Off skips country rules only; IP block rules, sign-in and rate limits still apply.
+- **Allow or block list** of ISO country codes (default: allow `SA`, `IN`).
+- **Unknown locations** (deny by default). This also applies when the database is missing or invalid, so with *allow* a missing database lets every address pass the country check.
+- **Temporary country allowances** with start, end and reason. Start is inclusive and end is exclusive. Times are entered and shown in the policy's time zone (default `Asia/Riyadh`) and stored in UTC. They expire on their own.
+- **IP/CIDR rules** with description and optional expiry. *Block* refuses an address or range on every route. *Trust* skips the country check for a range you control. Private addresses are never trusted automatically.
+
+For each request the server resolves the client through trusted proxies (above), then applies, in order: (1) administrator block rules; (2) automatic failed-sign-in blocks; (3) `BOOKMARKSYNC_MANAGEMENT_CIDRS` and trust rules bypass country rules; (4) country filtering off allows; (5) unknown or unavailable location follows the unknown-location setting; (6) an active temporary allowance allows; (7) the allow/block list. Blocks always win over trust and allowances.
+
+The page shows your resolved address, whether it came through a trusted proxy, your current decision, the database edition and build date, and the number of trusted proxies and management networks from the environment (read-only; ranges are never shown). Use **Preview** to see your own result and an optional test address under the proposed rules.
+
+**Safe apply.** Applying a change makes it effective immediately as a *pending* revision. Within 120 seconds you must press **Keep this change** from a connection the new rules allow; otherwise it is rolled back automatically. Rollback is decided by the stored deadline, so it also happens if the server restarts. Only one change can wait at a time, and a change based on an older revision is refused, so two administrators cannot overwrite each other. A change that would block your own connection requires an explicit acknowledgement. **Undo last change** re-applies the previously confirmed policy as a new pending revision; history is never rewritten. Applies, confirmations, cancellations, undos and rollbacks are written to the security audit log (no addresses or rule contents beyond the acting client's IP).
+
+On upgrade the first revision is created from the earlier country mode/list, so effective access does not change. Environment settings (`BOOKMARKSYNC_TRUSTED_PROXIES`, `BOOKMARKSYNC_MANAGEMENT_CIDRS`, `BOOKMARKSYNC_GEOIP_DB`) are never copied into SQLite and cannot be edited in the UI. Management networks remain the host-owned recovery path; they bypass country rules but not administrator block rules.
+
+Recover locally (no network needed):
 
 ```sh
+bookmarksync network policy --data-dir /var/lib/bookmarksync
 bookmarksync network reset-geo --data-dir /var/lib/bookmarksync
 ```
 
-The reset restores `allow` with `IN,SA` and records a local system settings activity event. The process reads policy from SQLite on each request, so the reset takes effect while the server is running.
+`policy` prints the confirmed revision and any pending one. `reset-geo` cancels a pending change and confirms the default policy at once: filtering on, allow `IN,SA`, unknown denied, no IP rules or allowances (the display time zone is kept). It records a local system settings activity event and takes effect on the next request while the server is running. With Docker: `docker compose exec -T bookmarksync network reset-geo`.
+
+MaxMind account and license key entry, uploads and scheduled updates from the admin UI are not implemented yet; use the setup script or Docker updater profile described above.
 
 Example service environment:
 
