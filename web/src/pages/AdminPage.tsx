@@ -3,6 +3,7 @@ import { ApiError } from '../api'
 import { Busy } from '../components/common'
 import { Workspace } from '../components/Workspace'
 import { AdminBackups } from '../components/AdminBackups'
+import { AdminNetworkPolicy } from '../components/AdminNetworkPolicy'
 import { AdminNotifications } from '../components/AdminNotifications'
 import { AdminSiteIcons } from '../components/AdminSiteIcons'
 import { AdminUpdates } from '../components/AdminUpdates'
@@ -12,7 +13,6 @@ type AdminUser = { id: number; username: string; active: boolean; isAdmin: boole
 type Health = { cpuPercent: number | null; memory: { totalBytes: number; usedBytes: number; percent: number } | null; disk: { totalBytes: number; usedBytes: number; percent: number } | null; uptimeSeconds: number | null; unavailable: string[]; dbReady: boolean; syncErrors: number }
 type Activity = { id: number; action: string; targetType: string; targetId: number | null; createdAt: string }
 type Branding = Record<string, string>
-type NetworkAccess = { mode: 'allow' | 'block'; countries: string[]; geoDatabaseAvailable: boolean; geoDatabaseBuildTime: string | null; trustedProxyCount: number }
 
 const defaults: Branding = {
   'branding.app-title': 'BookmarksSync',
@@ -36,9 +36,6 @@ function Admin() {
   const [activity, setActivity] = useState<Activity[]>([])
   const [branding, setBranding] = useState<Branding>(defaults)
   const [savedBranding, setSavedBranding] = useState<Branding>({})
-  const [networkAccess, setNetworkAccess] = useState<NetworkAccess | null>(null)
-  const [networkError, setNetworkError] = useState('')
-  const [countryText, setCountryText] = useState('IN, SA')
   const [userDefaults, setUserDefaults] = useState<Record<number, string>>({})
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
@@ -55,13 +52,6 @@ function Admin() {
       }
       throw new Error('The account list exceeds the supported page count.')
     }
-    void client.request<NetworkAccess>('GET', '/api/v1/admin/network-access').then((n) => {
-      if (!live) return
-      setNetworkAccess(n)
-      setCountryText((n.countries ?? []).join(', '))
-    }).catch(() => {
-      if (live) setNetworkError('Country access status could not be loaded. Reload the page to try again.')
-    })
     void Promise.all([
       loadAllUsers(),
       client.request<Health>('GET', '/api/v1/admin/health'),
@@ -128,15 +118,6 @@ function Admin() {
       setNotice(`${kind === 'logo' ? 'Logo' : 'Background'} uploaded.`)
     } catch (e) { setError(e instanceof ApiError ? e.message : 'Branding image could not be uploaded.') }
   }
-  async function saveNetworkAccess(e: FormEvent) {
-    e.preventDefault(); setError(''); setNotice('')
-    const countries = countryText.split(',').map((code) => code.trim().toUpperCase()).filter(Boolean)
-    try {
-      const result = await client.request<NetworkAccess>('PATCH', '/api/v1/admin/network-access', { mode: networkAccess?.mode ?? 'allow', countries })
-      setNetworkAccess(result); setCountryText(result.countries.join(', ')); setNotice('Network access policy saved.')
-    } catch (e) { setError(e instanceof ApiError ? e.message : 'Network access policy could not be saved.') }
-  }
-
   return <>
     {error && <p className="error" role="alert">{error}</p>}
     {notice && <p className="success" role="status">{notice}</p>}
@@ -158,18 +139,7 @@ function Admin() {
       <AdminNotifications />
       <AdminSiteIcons />
 
-      <section className="ws-card glass admin-section" aria-labelledby="network-access-title">
-        <form className="stack" onSubmit={saveNetworkAccess}>
-          <div><h2 id="network-access-title">Country access</h2><p className="muted small">Restrict visitors by country. Changes can block your current connection; keep local CLI access available for recovery.</p></div>
-          {networkError && <p className="error" role="alert">{networkError}</p>}
-          <div className="admin-brand-grid">
-            <label className="field"><span>Country rule</span><select aria-label="Country rule" disabled={!networkAccess} value={networkAccess?.mode ?? 'allow'} onChange={(e) => setNetworkAccess((v) => v ? { ...v, mode: e.target.value as NetworkAccess['mode'] } : v)}><option value="allow">Allow only listed countries</option><option value="block">Block listed countries</option></select></label>
-            <label className="field"><span>Country codes</span><input aria-label="Country codes" disabled={!networkAccess} value={countryText} onChange={(e) => setCountryText(e.target.value)} placeholder="IN, SA" /><span className="muted small">Comma-separated ISO country codes. Empty allow list blocks all public countries.</span></label>
-          </div>
-          <p className="muted small">GeoIP database: {networkAccess?.geoDatabaseAvailable ? `available${networkAccess.geoDatabaseBuildTime ? ` (built ${new Date(networkAccess.geoDatabaseBuildTime).toLocaleDateString()})` : ''}` : 'not available; public visitors will be denied'}. Trusted proxy entries: {networkAccess?.trustedProxyCount ?? 0}.</p>
-          <div className="actions"><button className="btn primary" type="submit" disabled={!networkAccess}>Save country access</button></div>
-        </form>
-      </section>
+      <AdminNetworkPolicy />
 
       <section className="ws-card glass admin-section" aria-labelledby="accounts-title">
         <h2 id="accounts-title">Accounts</h2>
