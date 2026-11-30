@@ -4,7 +4,7 @@ node_modules/
 web/dist/
 dist/
 data/
-geoip/
+/geoip/
 backups/
 secrets/
 rclone-config/

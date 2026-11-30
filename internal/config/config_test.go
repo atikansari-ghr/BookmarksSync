@@ -203,3 +203,27 @@ func TestInvalidPublicURLIsRejected(t *testing.T) {
 		}
 	}
 }
+
+func TestGeoIPUpdatesMode(t *testing.T) {
+	env := func(vals map[string]string) func(string) string { return func(k string) string { return vals[k] } }
+	dir := t.TempDir()
+	cfg, err := config.Parse([]string{"--data-dir", dir}, env(nil))
+	if err != nil || cfg.GeoIPUpdates != config.GeoIPUpdatesApp || cfg.GeoIPDatabasePath() != filepath.Join(dir, "geoip", "GeoLite2-Country.mmdb") {
+		t.Fatalf("no db: %+v %v", cfg.GeoIPUpdates, err)
+	}
+	cfg, err = config.Parse([]string{"--data-dir", dir}, env(map[string]string{config.EnvGeoIPDB: "/geo/x.mmdb"}))
+	if err != nil || cfg.GeoIPUpdates != config.GeoIPUpdatesHost || cfg.GeoIPDatabasePath() != "/geo/x.mmdb" {
+		t.Fatalf("host default: %+v %v", cfg.GeoIPUpdates, err)
+	}
+	cfg, err = config.Parse([]string{"--data-dir", dir}, env(map[string]string{config.EnvGeoIPDB: "/data/x.mmdb", config.EnvGeoIPUpdates: "APP"}))
+	if err != nil || cfg.GeoIPUpdates != config.GeoIPUpdatesApp || cfg.GeoIPDatabasePath() != "/data/x.mmdb" {
+		t.Fatalf("explicit app: %+v %v", cfg.GeoIPUpdates, err)
+	}
+	cfg, err = config.Parse([]string{"--data-dir", dir}, env(map[string]string{config.EnvGeoIPUpdates: "host"}))
+	if err != nil || cfg.GeoIPDatabasePath() != "" {
+		t.Fatalf("host without db: %q %v", cfg.GeoIPDatabasePath(), err)
+	}
+	if _, err := config.Parse([]string{"--data-dir", dir}, env(map[string]string{config.EnvGeoIPUpdates: "both"})); err == nil {
+		t.Fatal("invalid mode accepted")
+	}
+}

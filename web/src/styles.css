@@ -177,6 +177,7 @@ a { color: var(--accent-text); }
   transition: background-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
 }
 .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+.btn.disabled { opacity: 0.6; cursor: not-allowed; pointer-events: none; }
 .btn.block { width: 100%; }
 .btn.small { min-height: 36px; padding: 6px 12px; font-size: 0.9rem; }
 .btn.primary { background: linear-gradient(180deg, #13877d, var(--teal-strong)); color: #fff; box-shadow: 0 8px 20px rgba(15, 118, 110, 0.28); }

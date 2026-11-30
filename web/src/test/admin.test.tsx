@@ -14,6 +14,15 @@ function policyState() {
   return { version: 3, confirmed: { id: 3, state: 'confirmed', kind: 'migrated', createdAt: '2026-11-20T12:00:00Z' }, policy: { geoEnabled: true, mode: 'allow', countries: ['IN', 'SA'], unknownCountry: 'deny', allowances: [], rules: [], timeZone: 'Asia/Riyadh' }, pending: null, database: { available: false, buildTime: null, edition: '' }, hostSettings: { source: 'environment', trustedProxyCount: 1, managementNetworkCount: 0, youAreInManagement: false }, connection: { ip: '192.0.2.1', viaTrustedProxy: true, decision: { allowed: true, reason: 'country_allowed', country: 'SA' } }, confirmWindowSeconds: 120, serverTime: '2026-11-20T12:00:00Z' }
 }
 
+function geoState(over: Record<string, unknown> = {}) {
+  return {
+    mode: 'app', writable: true, canStoreKey: true, editions: ['GeoLite2-Country', 'GeoIP2-Country'],
+    settings: { accountId: '', licenseKeySaved: false, edition: 'GeoLite2-Country', scheduleEnabled: true, weekday: 3, time: '03:00', timeZone: 'Asia/Riyadh' },
+    database: { available: false, buildTime: null, edition: '' }, active: null, lastSuccess: null, lastSuccessLocal: '', runs: [],
+    nextScheduled: null, nextScheduledLocal: '', errorMessages: { auth_failed: 'MaxMind rejected the account ID or license key' }, maxUploadBytes: 67108864, ...over,
+  }
+}
+
 function adminRoutes(): Record<string, Route> {
   return {
     'GET /api/v1/auth/session': { status: 200, body: adminSession() },
@@ -24,6 +33,8 @@ function adminRoutes(): Record<string, Route> {
     'POST /api/v1/admin/updates/approve': { status: 202, body: { status: 'accepted', tag: 'build-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', job: 'bookmarksync-update-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' } },
     'GET /api/v1/admin/settings': { status: 200, body: { settings: { 'branding.app-title': 'BookmarksSync' } } },
     'GET /api/v1/admin/network-policy': { status: 200, body: policyState() },
+    'GET /api/v1/admin/geoip': { status: 200, body: geoState() },
+    'PUT /api/v1/admin/geoip/settings': { status: 200, body: geoState({ settings: { accountId: '123456', licenseKeySaved: true, edition: 'GeoLite2-Country', scheduleEnabled: true, weekday: 3, time: '03:00', timeZone: 'Asia/Riyadh' }, nextScheduledLocal: 'Wed 2026-12-02 03:00' }) },
     'GET /api/v1/admin/network-policy/revisions': { status: 200, body: { items: [{ id: 3, state: 'confirmed', kind: 'migrated', createdAt: '2026-11-20T12:00:00Z' }] } },
     'GET /api/v1/admin/activity': { status: 200, body: { items: [{ id: 1, actorId: 1, action: 'user_created', targetType: 'user', targetId: 2, createdAt: '2026-11-20T12:00:00Z' }] } },
     'GET /api/v1/admin/backups': { status: 200, body: { schedule: { weeklyEnabled: false, monthlyEnabled: false, timezone: 'Asia/Riyadh', weeklyDay: 0, weeklyHour: 3, weeklyMinute: 0, monthlyDay: 1, monthlyHour: 4, monthlyMinute: 0, weeklyRetention: 8, monthlyRetention: 12 }, destinations: [{ id: '0123456789abcdef0123456789abcdef', label: 'NAS', kind: 'rclone', reference: 'nas:bookmarks', enabled: true, encrypted: true, hasRecoveryKey: true }], runs: [], running: false } },
@@ -110,6 +121,31 @@ describe('admin workspace', () => {
     await waitFor(() => expect(api.find('POST', '/api/v1/admin/updates/approve')).toHaveLength(1))
     expect(api.find('POST', '/api/v1/admin/updates/approve')[0].body).toEqual({ tag: 'build-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' })
     expect(await screen.findByText(/was queued as/)).toBeInTheDocument()
+  })
+
+  it('saves MaxMind credentials without echoing the key and shows host-managed status', async () => {
+    const api = mockServer(adminRoutes())
+    render(<App />)
+    await screen.findByRole('heading', { name: 'Country database' })
+    fireEvent.change(await screen.findByLabelText('MaxMind account ID'), { target: { value: '123456' } })
+    fireEvent.change(screen.getByLabelText('MaxMind license key'), { target: { value: 'abcdefghijklmnop_KEY' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+    await waitFor(() => expect(api.find('PUT', '/api/v1/admin/geoip/settings')).toHaveLength(1))
+    expect(api.find('PUT', '/api/v1/admin/geoip/settings')[0].body).toMatchObject({ accountId: '123456', licenseKey: 'abcdefghijklmnop_KEY', weekday: 3, time: '03:00', timeZone: 'Asia/Riyadh' })
+    expect(await screen.findByText(/stored encrypted and will not be shown again/)).toBeInTheDocument()
+    expect(screen.getByLabelText('MaxMind license key')).toHaveValue('')
+    expect(screen.getByText('Wed 2026-12-02 03:00')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Update now' })).toBeEnabled()
+  })
+
+  it('shows a host-managed country database as read-only', async () => {
+    const routes = adminRoutes()
+    routes['GET /api/v1/admin/geoip'] = { status: 200, body: geoState({ mode: 'host', database: { available: true, buildTime: '2026-11-25T00:00:00Z', edition: 'GeoLite2-Country' } }) }
+    mockServer(routes)
+    render(<App />)
+    expect(await screen.findByText('The server host')).toBeInTheDocument()
+    expect(screen.queryByLabelText('MaxMind license key')).not.toBeInTheDocument()
+    expect(screen.getByText(/BOOKMARKSYNC_GEOIP_UPDATES=app/)).toBeInTheDocument()
   })
 
   it('previews and applies an access policy with confirmation', async () => {

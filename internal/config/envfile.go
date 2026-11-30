@@ -16,7 +16,7 @@ const (
 )
 
 var allowedEnvironmentKeys = map[string]struct{}{
-	EnvListen: {}, EnvDataDir: {}, EnvPublicURL: {}, EnvTrustedProxies: {}, EnvManagementCIDRs: {}, EnvGeoIPDB: {},
+	EnvListen: {}, EnvDataDir: {}, EnvPublicURL: {}, EnvTrustedProxies: {}, EnvManagementCIDRs: {}, EnvGeoIPDB: {}, EnvGeoIPUpdates: {},
 	"BOOKMARKSYNC_OIDC_GOOGLE_CLIENT_ID": {}, "BOOKMARKSYNC_OIDC_GOOGLE_CLIENT_SECRET": {},
 	"BOOKMARKSYNC_OIDC_AUTHENTIK_ISSUER": {}, "BOOKMARKSYNC_OIDC_AUTHENTIK_CLIENT_ID": {}, "BOOKMARKSYNC_OIDC_AUTHENTIK_CLIENT_SECRET": {},
 	"BOOKMARKSYNC_RCLONE_BINARY": {}, "BOOKMARKSYNC_RCLONE_CONFIG": {}, "BOOKMARKSYNC_UPDATE_SERVICE_USER": {},
