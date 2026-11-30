@@ -155,7 +155,7 @@ function Overview() {
       <OverviewCard title="Updates" to="/admin/updates" go={go} state={updates}>
         {updates.data && <dl className="stat-list">
           <div><dt>Installed</dt><dd><code>{updates.data.installedCommit ? updates.data.installedCommit.slice(0, 12) : 'Unknown'}</code></dd></div>
-          <div><dt>Latest release</dt><dd>{updates.data.latest?.tag ?? 'None found'}</dd></div>
+          <div><dt>Latest release</dt><dd title={updates.data.latest?.tag}>{shortTag(updates.data.latest?.tag)}</dd></div>
           <div><dt>Status</dt><dd>{updates.data.updateAvailable ? 'Update available' : 'Up to date'}</dd></div>
         </dl>}
       </OverviewCard>
@@ -169,6 +169,7 @@ function OverviewCard<T>({ title, to, go, state, children }: { title: string; to
   </Panel>
 }
 
+function shortTag(tag?: string) { if (!tag) return 'None found'; return tag.length > 20 ? `${tag.slice(0, 18)}…` : tag }
 function backupState(state: string) { return ({ succeeded: 'Succeeded', failed: 'Failed', running: 'Running' } as Record<string, string>)[state] ?? state }
 
 function ActivityLog() {

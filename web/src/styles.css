@@ -547,7 +547,7 @@ a.bm-title { color: var(--ink); text-underline-offset: 3px; }
 .tab:hover { background: var(--hover); }
 .tab.active { color: var(--accent-text); border-bottom-color: var(--teal-bright); }
 .tab-panel { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.overview-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 14px; }
+.overview-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 14px; }
 .stat-list { margin: 0; display: grid; gap: 8px; }
 .stat-list div { display: flex; justify-content: space-between; gap: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .stat-list div:last-child { border-bottom: 0; padding-bottom: 0; }
@@ -607,6 +607,16 @@ a.bm-title { color: var(--ink); text-underline-offset: 3px; }
   .ws-head { padding: 4px 4px 6px; }
 }
 @media (max-width: 560px) {
-  .panel-head { flex-direction: column; }
+  .panel-head { flex-wrap: wrap; }
   .ws-head-actions { width: 100%; }
 }
+
+/* Personal alert channels (sections/Notifications.tsx) as a workspace card. */
+.card.settings-section { max-width: none; border-radius: var(--card-radius); padding: clamp(18px, 3vw, 28px); gap: 14px; background: var(--glass); border: 1px solid var(--glass-border); box-shadow: var(--shadow); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); }
+.card.settings-section h2 { text-align: left; font-size: 1.3rem; }
+.form-grid { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; }
+.form-grid label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; font-size: 0.95rem; min-width: min(100%, 220px); }
+.form-grid select, .form-grid input { font: inherit; min-height: 44px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--glass-strong); color: var(--ink); }
+.check-row { display: flex; gap: 8px; align-items: center; }
+.connection-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.connection-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; }

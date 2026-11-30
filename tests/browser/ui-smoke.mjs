@@ -193,7 +193,16 @@ async function main() {
       hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })
     // Expected 401/404 probes are logged by the browser as "Failed to load resource";
     // anything else (script errors, CSP refusals) fails the run.
-    page.on('console', (m) => { if (m.type() === 'error' && !/^Failed to load resource: the server responded with a status of (401|404)/.test(m.text())) consoleErrors.push(m.text()) })
+    // The release catalog (/api/v1/admin/updates) depends on GitHub being reachable
+    // from the server; it answers 503 when it is not, and the page shows that state.
+    // Those expected 503s are not script errors; any other 503 still fails the run.
+    let catalog503 = 0
+    page.on('response', (r) => { if (r.status() === 503 && new URL(r.url()).pathname === '/api/v1/admin/updates') catalog503++ })
+    page.on('console', (m) => {
+      if (m.type() !== 'error' || /^Failed to load resource: the server responded with a status of (401|404)/.test(m.text())) return
+      if (catalog503 > 0 && /^Failed to load resource: the server responded with a status of 503/.test(m.text())) { catalog503--; return }
+      consoleErrors.push(m.text())
+    })
     page.on('pageerror', (e) => consoleErrors.push(String(e?.stack || e)))
 
     // Optional screenshots (UI_SMOKE_SCREENSHOTS=1) go to the ignored results folder.
@@ -212,6 +221,13 @@ async function main() {
       must(s.local === 0 && s.session === 0 && !/bookmarksync/i.test(s.cookie), `no auth data in browser storage (${step})`, JSON.stringify(s))
     }
     const security = () => page.getByRole('heading', { level: 1, name: 'Account security' }).waitFor({ timeout: 15000 })
+    // A sign-in opens a workspace (an administrator's last one, Administration the
+    // first time); the account page is then one navigation away.
+    const signedIn = async () => {
+      await page.getByRole('button', { name: 'Sign out', exact: true }).waitFor({ timeout: 15000 })
+      if (new URL(page.url()).pathname !== '/account') await page.goto(`${origin}/account`)
+      await security()
+    }
     const passwordLogin = async () => {
       await page.goto(`${origin}/auth/login`)
       await page.getByLabel('Username').fill('ui-smoke')
@@ -234,6 +250,11 @@ async function main() {
     must(/Your control\./.test(body) && /ask your administrator to reset it/i.test(body) && !/forgot password\?|remember me|email/i.test(body), 'approved identity, runtime version, copyright and admin guidance')
     must(await page.getByRole('button', { name: 'Sign in with Authentik' }).isVisible() && !(await page.getByRole('button', { name: 'Sign in with Google' }).count()), 'only the configured provider is offered')
     await passwordLogin()
+    await page.getByRole('navigation', { name: 'Administration' }).waitFor({ timeout: 15000 })
+    must(new URL(page.url()).pathname === '/admin', 'an administrator first lands in Administration', page.url())
+    record('first administrator sign-in opens Administration', 'PASS')
+    await shoot('admin-overview-desktop', true)
+    await page.goto(`${origin}/account`)
     await security()
     record('password sign-in through the UI', 'PASS')
     await shoot('security-desktop', true)
@@ -267,7 +288,8 @@ async function main() {
     await otherPage.getByLabel('Username').fill('ui-smoke')
     await otherPage.getByLabel('Password', { exact: true }).fill(password)
     await otherPage.getByRole('button', { name: 'Sign in', exact: true }).click()
-    await otherPage.getByRole('heading', { level: 1, name: 'Account security' }).waitFor()
+    await otherPage.getByRole('button', { name: 'Sign out', exact: true }).waitFor({ timeout: 15000 })
+    must(new URL(otherPage.url()).pathname === '/dashboard', 'an administrator returns to the last-used workspace (My Bookmarks)', otherPage.url())
     await page.reload()
     await security()
     const sessions = page.getByRole('region', { name: 'Active sessions' })
@@ -287,7 +309,7 @@ async function main() {
     must(credentials.length === 1 && credentials[0].isResidentCredential, 'passkey enrolled through the UI (resident credential on the virtual authenticator)')
     await signOut()
     await page.getByRole('button', { name: 'Sign in with a passkey' }).click()
-    await security()
+    await signedIn()
     record('passkey sign-in through the UI', 'PASS')
     await noStorage('after passkey sign-in')
 
@@ -316,7 +338,7 @@ async function main() {
     await page.getByRole('heading', { name: 'Two-step verification' }).waitFor()
     await page.getByLabel('Authentication code').fill(totp(setupKey, 1))
     await page.getByRole('button', { name: 'Verify' }).click()
-    await security()
+    await signedIn()
     record('password + TOTP sign-in through the UI', 'PASS')
 
     step = 'oidc link'
@@ -339,7 +361,7 @@ async function main() {
     await page.getByRole('button', { name: 'Use a recovery code instead' }).click()
     await page.getByLabel('Recovery code').fill(recovery[0])
     await page.getByRole('button', { name: 'Verify' }).click()
-    await security()
+    await signedIn()
     record('OIDC sign-in completed with a recovery code', 'PASS')
     await noStorage('after OIDC sign-in')
 
@@ -348,7 +370,9 @@ async function main() {
     // canvas, so the smoke exercises the actual multipart upload and public image route.
     await page.goto(`${origin}/admin`)
     await page.getByRole('heading', { name: 'Server health' }).waitFor()
-    must(await page.getByText('Database ready').isVisible(), 'administrator health page loads')
+    must(await page.getByText('Database ready').waitFor({ timeout: 15000 }).then(() => true, () => false), 'administrator health page loads')
+    await page.goto(`${origin}/admin/settings`)
+    await page.getByLabel('Login logo image').waitFor()
     const pngBytes = await page.evaluate(async () => {
       const canvas = document.createElement('canvas')
       canvas.width = 1; canvas.height = 1
