@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { ApiError, isCancelled, serverMessage } from '../api'
+import { useApp } from '../context'
 
 /** Accepted source formats. The browser decodes them; the server re-encodes the crop. */
 export const PHOTO_TYPES = ['image/png', 'image/jpeg', 'image/webp']
@@ -223,6 +225,66 @@ export function PhotoCropper({ src, label, onChange, onError }: Props) {
         </div>
         <button type="button" className="btn ghost small" disabled={!crop} onClick={() => img && setCrop(centred(img))}>Reset</button>
         <p id={`${id}-hint`} className="muted small">Drag the photo to position it inside the circle. Everything outside the circle is hidden.</p>
+      </div>
+    </div>
+  )
+}
+
+/** Choose an image, position it in the round crop, and upload only the cropped square. */
+export function PhotoUploadStep({ userId, label, onCancel, onSaved }: { userId: number; label: string; onCancel: () => void; onSaved: () => void }) {
+  const { client } = useApp()
+  const input = useRef<HTMLInputElement>(null)
+  const hint = useId()
+  const [src, setSrc] = useState<string | null>(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const current = useRef<{ image: HTMLImageElement | null; crop: Crop | null }>({ image: null, crop: null })
+  const [ready, setReady] = useState(false)
+
+  useEffect(() => () => { if (src) URL.revokeObjectURL(src) }, [src])
+  useEffect(() => { input.current?.focus() }, [])
+
+  const changed = useCallback((image: HTMLImageElement | null, crop: Crop | null) => {
+    current.current = { image, crop }
+    setReady(Boolean(image && crop))
+  }, [])
+
+  function choose(file: File | undefined) {
+    setError('')
+    if (!file) return
+    const problem = photoFileProblem(file)
+    if (problem) { setError(problem); return }
+    setReady(false)
+    setSrc(URL.createObjectURL(file))
+  }
+
+  async function save() {
+    const { image, crop } = current.current
+    if (!image || !crop) return
+    setBusy(true); setError('')
+    try {
+      const blob = await renderCrop(image, crop)
+      const form = new FormData()
+      form.append('photo', blob, 'photo.png')
+      await client.uploadForm(`/api/v1/admin/users/${userId}/photo`, form, 'PUT')
+      onSaved()
+    } catch (e) {
+      if (!isCancelled(e)) setError(e instanceof ApiError ? serverMessage(e, 'The photo could not be saved.') : 'The photo could not be prepared in this browser. Try another image.')
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <div className="stack compact">
+      <div className="field">
+        <label htmlFor={`${hint}-file`}>{src ? 'Choose a different image' : 'Choose an image'}</label>
+        <input ref={input} id={`${hint}-file`} type="file" accept={PHOTO_TYPES.join(',')} aria-describedby={hint} onChange={(e) => { choose(e.target.files?.[0]); e.target.value = '' }} />
+        <small id={hint} className="muted">PNG, JPEG or WebP. Only the part inside the circle is saved, at up to 512 × 512 pixels, with location and camera data removed.</small>
+      </div>
+      {src && <PhotoCropper key={src} src={src} label={label} onChange={changed} onError={(m) => { setError(m); setSrc(null) }} />}
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="actions">
+        <button type="button" className="btn ghost" onClick={onCancel}>Back</button>
+        <button type="button" className="btn primary" disabled={!ready || busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Save photo'}</button>
       </div>
     </div>
   )

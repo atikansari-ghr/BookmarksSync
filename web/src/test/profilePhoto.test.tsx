@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../App'
 import { centred, constrain, MAX_ZOOM, sourceRect, zoomAt } from '../components/PhotoCropper'
 import { go, mockServer, sessionState, type Route } from './server'
+import { readFileSync } from 'node:fs'
 
 const account = (over: Record<string, unknown> = {}) => ({ id: 2, username: 'sam', fullName: 'Sam Lee', email: null, role: 'user', active: true, isAdmin: false, state: 'active', passwordChangeRequired: false, temporaryPasswordExpiresAt: null, createdAt: '2026-11-01T12:00:00Z', lastSignInAt: null, lastContactAt: null, bookmarkCount: 12, folderCount: 4, storageBytes: 2048, connectionCount: 1, themeDefault: null, photoUrl: null, ...over })
 const PHOTO = '/api/v1/profile-photos/0123456789abcdef0123456789abcdef'
@@ -143,5 +144,81 @@ describe('admin profile photos', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Remove photo' }))
     await waitFor(() => expect(api.find('DELETE', '/api/v1/admin/users/2/photo')).toHaveLength(1))
     expect(await within(dialog).findByRole('status')).toHaveTextContent('Photo removed.')
+  })
+})
+
+describe('stylesheet', () => {
+  it('has balanced braces, so later rules are not swallowed by an unclosed @media block', () => {
+    // ?raw imports are empty under vitest (CSS is not processed), so read the file.
+    const css = readFileSync(`${process.cwd()}/src/styles.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    let depth = 0
+    const topLevel = new Set<string>()
+    for (const [i, ch] of [...css].entries()) {
+      if (ch === '{') {
+        if (depth === 0) topLevel.add(css.slice(css.lastIndexOf('}', i) + 1, i).trim())
+        depth++
+      } else if (ch === '}') {
+        depth--
+        expect(depth).toBeGreaterThanOrEqual(0)
+      }
+    }
+    expect(depth).toBe(0)
+    for (const rule of ['.profile-avatar', '.photo-crop-frame', '.photo-crop-mask', '.header-avatar']) {
+      expect([...topLevel].some((sel) => sel.split(',').map((s) => s.trim()).includes(rule))).toBe(true)
+    }
+  })
+})
+
+describe('profile picture on the account page', () => {
+  const me = (over: Record<string, unknown> = {}) => ({ id: 1, username: 'alice', fullName: 'Alice Example', email: null, isAdmin: true, createdAt: '2026-11-01T12:00:00Z', photoUrl: PHOTO, ...over })
+  function securityRoutes(user: Record<string, unknown>): Record<string, Route> {
+    const session = sessionState()
+    session.user.isAdmin = user.isAdmin as boolean
+    return {
+      'GET /api/v1/auth/session': { status: 200, body: session },
+      'GET /api/v1/me': { status: 200, body: user },
+      'GET /api/v1/auth/sessions': { status: 200, body: { sessions: [] } },
+      'GET /api/v1/auth/passkeys': { status: 200, body: { passkeys: [] } },
+      'GET /api/v1/auth/totp': { status: 200, body: { enabled: false, recoveryCodesRemaining: 0 } },
+      'GET /api/v1/me/tokens': { status: 200, body: { tokens: [] } },
+      'GET /api/v1/me/connections': { status: 200, body: { connections: [] } },
+    }
+  }
+  beforeEach(() => go('/auth/security'))
+
+  it('lets an administrator delete their own picture and shows it round in the header', async () => {
+    const api = mockServer(securityRoutes(me()))
+    api.set('DELETE /api/v1/admin/users/1/photo', { status: 200, body: {} })
+    const user = userEvent.setup()
+    const { container } = render(<App />)
+    const profile = await screen.findByRole('region', { name: 'Profile' })
+    await within(profile).findByRole('button', { name: 'Change picture' })
+    expect(profile.querySelector('.profile-avatar img')?.getAttribute('src')).toBe(PHOTO)
+    await waitFor(() => expect(container.querySelector('.header-avatar img')?.getAttribute('src')).toBe(PHOTO))
+    await user.click(within(profile).getByRole('button', { name: 'Delete picture' }))
+    const dialog = screen.getByRole('dialog', { name: 'Delete picture' })
+    await user.click(within(dialog).getByRole('button', { name: 'Delete picture' }))
+    await waitFor(() => expect(api.find('DELETE', '/api/v1/admin/users/1/photo')).toHaveLength(1))
+    expect(await within(profile).findByRole('status')).toHaveTextContent('Picture deleted.')
+  })
+
+  it('opens the round cropper from Change picture', async () => {
+    mockServer(securityRoutes(me({ photoUrl: null })))
+    const user = userEvent.setup()
+    render(<App />)
+    const profile = await screen.findByRole('region', { name: 'Profile' })
+    expect(within(profile).queryByRole('button', { name: 'Delete picture' })).toBeNull()
+    await user.click(await within(profile).findByRole('button', { name: 'Change picture' }))
+    const dialog = screen.getByRole('dialog', { name: 'Change picture' })
+    expect(within(dialog).getByLabelText('Choose an image')).toBeInTheDocument()
+  })
+
+  it('is read-only for regular users', async () => {
+    mockServer(securityRoutes(me({ isAdmin: false })))
+    render(<App />)
+    const profile = await screen.findByRole('region', { name: 'Profile' })
+    await waitFor(() => expect(profile.querySelector('.profile-avatar img')).not.toBeNull())
+    expect(within(profile).queryByRole('button', { name: 'Change picture' })).toBeNull()
+    expect(within(profile).queryByRole('button', { name: 'Delete picture' })).toBeNull()
   })
 })

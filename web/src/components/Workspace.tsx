@@ -6,6 +6,8 @@ import { ADMIN_NAV, BOOKMARKS_NAV, workspaceOf, type NavKey } from '../shell/nav
 import { Footer } from './common'
 import { BookmarkLogo } from './icons'
 import { AlertBell } from './AlertBell'
+import { Avatar } from './Avatar'
+import { PROFILE_CHANGED } from '../sections/Profile'
 
 /**
  * The signed-in frame for both workspaces (spec section 4): My Bookmarks and
@@ -164,7 +166,7 @@ export function Workspace({ current, title, subtitle, actions, children }: {
             <h1>{denied ? 'Administrators only' : title}</h1>
             <p className="muted">{denied ? 'Your account does not have administration access.' : subtitle}</p>
           </div>
-          {!denied && <div className="ws-head-actions">{actions}<AlertBell /></div>}
+          {!denied && <div className="ws-head-actions">{actions}<AlertBell /><HeaderAvatar go={go} /></div>}
         </header>
         <main id="ws-content" className="ws-main" tabIndex={-1}>
           {denied ? (
@@ -253,4 +255,28 @@ export function Tabs<T extends string>({ label, tabs, value, onChange }: { label
 
 export function TabPanel({ value, children }: { value: string; children: ReactNode }) {
   return <div role="tabpanel" id={`tabpanel-${value}`} aria-labelledby={`tab-${value}`} className="tab-panel">{children}</div>
+}
+
+/** The signed-in account's round picture (or initials), linking to the profile. */
+function HeaderAvatar({ go }: { go: (to: string) => (e: React.MouseEvent) => void }) {
+  const { client, session } = useApp()
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null)
+  const [fullName, setFullName] = useState('')
+  useEffect(() => {
+    let live = true
+    const load = () => {
+      client.request<{ fullName?: string; photoUrl?: string | null }>('GET', '/api/v1/me', undefined, { reauth: false })
+        .then((me) => { if (live) { setPhotoUrl(me.photoUrl ?? null); setFullName(me.fullName ?? '') } })
+        .catch(() => { /* initials are shown instead */ })
+    }
+    load()
+    window.addEventListener(PROFILE_CHANGED, load)
+    return () => { live = false; window.removeEventListener(PROFILE_CHANGED, load) }
+  }, [client])
+  if (!session) return null
+  return (
+    <a href="/auth/security" onClick={go('/auth/security')} className="header-avatar-link" aria-label="Your profile" title="Your profile">
+      <Avatar className="header-avatar" user={{ username: session.user.username, fullName, photoUrl }} />
+    </a>
+  )
 }
