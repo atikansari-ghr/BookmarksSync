@@ -25,6 +25,9 @@ function adminRoutes(): Record<string, Route> {
     'GET /api/v1/admin/notifications': { status: 200, body: { smtp: { host: '', port: 587, tlsMode: 'starttls', from: '', recipient: '', configured: false, authenticationConfigured: false }, telegram: { configured: false, chatConfigured: false }, adminAlerts: { backupSuccess: false, backupFailure: false, security: false }, deliveryFailures: 0, userDeliveryFailures: 0 } },
     'PUT /api/v1/admin/notifications': { status: 200, body: { smtp: { host: 'smtp.example.com', port: 465, tlsMode: 'tls', from: 'bookmarks@example.com', recipient: 'admin@example.com', configured: true, authenticationConfigured: true }, telegram: { configured: true, chatConfigured: true }, adminAlerts: { backupSuccess: false, backupFailure: false, security: false }, deliveryFailures: 0, userDeliveryFailures: 0 } },
     'POST /api/v1/admin/notifications/test': { status: 200, body: { status: 'ok' } },
+    'GET /api/v1/admin/site-icons': { status: 200, body: { enabled: false, origins: 4, cached: 2, missing: 1, blocked: 1, pending: 0, due: 0, cacheBytes: 2048, fetchAttempts: 0, lastScanAt: null, lastFullScanAt: null, lastRefreshAt: null } },
+    'PATCH /api/v1/admin/site-icons': { status: 200, body: { enabled: true, origins: 4, cached: 2, missing: 1, blocked: 1, pending: 0, due: 0, cacheBytes: 2048, fetchAttempts: 0, lastScanAt: null, lastFullScanAt: null, lastRefreshAt: null } },
+    'POST /api/v1/admin/site-icons/refresh': { status: 202, body: { queued: 1 } },
     'GET /api/v1/admin/backups/destinations/0123456789abcdef0123456789abcdef/recovery-key': { status: 200, body: { recoveryKey: 'a'.repeat(64) } },
     'PUT /api/v1/admin/backups/schedule': { status: 200, body: { schedule: { weeklyEnabled: true, monthlyEnabled: false, timezone: 'Asia/Riyadh', weeklyDay: 0, weeklyHour: 3, weeklyMinute: 0, monthlyDay: 1, monthlyHour: 4, monthlyMinute: 0, weeklyRetention: 8, monthlyRetention: 12 } } },
     'POST /api/v1/admin/backups/destinations/test': { status: 200, body: { status: 'ok' } },
@@ -189,6 +192,22 @@ describe('admin workspace', () => {
     await user.click(screen.getByRole('button', { name: 'Send email test' }))
     await waitFor(() => expect(api.find('POST', '/api/v1/admin/notifications/test')).toHaveLength(1))
     expect(api.find('POST', '/api/v1/admin/notifications/test')[0].body).toEqual({ channel: 'smtp' })
+  })
+
+  it('turns site icons on and requests a bounded refresh without showing any site', async () => {
+    const api = mockServer(adminRoutes())
+    const user = userEvent.setup()
+    render(<App />)
+    const section = (await screen.findByRole('heading', { name: 'Site icons' })).closest('section') as HTMLElement
+    await within(section).findByText('Icons cached')
+    expect(section.textContent).not.toMatch(/https?:/)
+    expect(within(section).getByRole('button', { name: 'Retry sites without icons' })).toBeDisabled()
+    await user.click(within(section).getByRole('button', { name: 'Turn on site icons' }))
+    await waitFor(() => expect(api.find('PATCH', '/api/v1/admin/site-icons')).toHaveLength(1))
+    expect(api.find('PATCH', '/api/v1/admin/site-icons')[0].body).toEqual({ enabled: true })
+    await user.click(await within(section).findByRole('button', { name: 'Retry sites without icons' }))
+    await waitFor(() => expect(api.find('POST', '/api/v1/admin/site-icons/refresh')).toHaveLength(1))
+    expect(api.find('POST', '/api/v1/admin/site-icons/refresh')[0].body).toEqual({ scope: 'failed' })
   })
 
   it('limits branding text fields to the server accepted lengths', async () => {

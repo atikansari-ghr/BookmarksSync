@@ -233,7 +233,10 @@ type Options struct {
 	Identity  Identity
 	Bookmarks Bookmarks
 	// LinkChecks is optional; without it the link-check routes answer 503.
-	LinkChecks        LinkChecks
+	LinkChecks LinkChecks
+	// SiteIcons is optional; without it bookmark icons answer 404 and the admin
+	// site-icon routes answer 503.
+	SiteIcons         SiteIcons
 	Now               func() time.Time
 	Logger            *slog.Logger
 	System            SystemInfo
@@ -270,6 +273,7 @@ type API struct {
 	ids               Identity
 	bm                Bookmarks
 	lc                LinkChecks
+	icons             SiteIcons
 	now               func() time.Time
 	log               *slog.Logger
 	system            SystemInfo
@@ -315,6 +319,7 @@ var routePolicies = []RouteInfo{
 	{Method: "POST", Path: "/api/v1/bookmarks", TokenScope: identity.ScopeBookmarksWrite},
 	{Method: "POST", Path: "/api/v1/bookmarks/bulk-move", TokenScope: identity.ScopeBookmarksWrite},
 	{Method: "GET", Path: "/api/v1/bookmarks/{id}", TokenScope: identity.ScopeBookmarksRead},
+	{Method: "GET", Path: "/api/v1/bookmarks/{id}/icon", TokenScope: identity.ScopeBookmarksRead},
 	{Method: "PATCH", Path: "/api/v1/bookmarks/{id}", TokenScope: identity.ScopeBookmarksWrite},
 	{Method: "DELETE", Path: "/api/v1/bookmarks/{id}", TokenScope: identity.ScopeBookmarksWrite},
 	{Method: "PUT", Path: "/api/v1/bookmarks/{id}/favorite", TokenScope: identity.ScopeBookmarksWrite},
@@ -378,6 +383,9 @@ var routePolicies = []RouteInfo{
 	{Method: "DELETE", Path: "/api/v1/admin/backups/destinations/{id}", Admin: true, Recent: true},
 	{Method: "POST", Path: "/api/v1/admin/backups/destinations/test", Admin: true, Recent: true},
 	{Method: "POST", Path: "/api/v1/admin/backups/run", Admin: true, Recent: true},
+	{Method: "GET", Path: "/api/v1/admin/site-icons", Admin: true},
+	{Method: "PATCH", Path: "/api/v1/admin/site-icons", Admin: true, Recent: true},
+	{Method: "POST", Path: "/api/v1/admin/site-icons/refresh", Admin: true, Recent: true},
 	{Method: "GET", Path: "/api/v1/admin/settings", Admin: true},
 	{Method: "PATCH", Path: "/api/v1/admin/settings", Admin: true, Recent: true},
 	{Method: "GET", Path: "/api/v1/admin/network-access", Admin: true},
@@ -414,7 +422,7 @@ func New(opts Options) (*API, error) {
 	if opts.AssetMu == nil {
 		opts.AssetMu = &sync.Mutex{}
 	}
-	return &API{auth: opts.Auth, ids: opts.Identity, bm: opts.Bookmarks, lc: opts.LinkChecks, now: opts.Now, log: opts.Logger, system: opts.System, health: opts.Health, readiness: opts.Readiness, syncErrors: opts.SyncErrors, assetDir: opts.AssetDir, backups: opts.Backups, notifications: opts.Notifications, notificationUsers: opts.NotificationUsers, updateCatalog: opts.UpdateCatalog, updateApply: opts.UpdateApply, assetMu: opts.AssetMu, security: opts.Security, alerts: opts.Alerts, routes: append([]RouteInfo(nil), routePolicies...)}, nil
+	return &API{auth: opts.Auth, ids: opts.Identity, bm: opts.Bookmarks, lc: opts.LinkChecks, icons: opts.SiteIcons, now: opts.Now, log: opts.Logger, system: opts.System, health: opts.Health, readiness: opts.Readiness, syncErrors: opts.SyncErrors, assetDir: opts.AssetDir, backups: opts.Backups, notifications: opts.Notifications, notificationUsers: opts.NotificationUsers, updateCatalog: opts.UpdateCatalog, updateApply: opts.UpdateApply, assetMu: opts.AssetMu, security: opts.Security, alerts: opts.Alerts, routes: append([]RouteInfo(nil), routePolicies...)}, nil
 }
 
 func (a *API) Routes() []RouteInfo { return append([]RouteInfo(nil), a.routes...) }
@@ -509,7 +517,7 @@ func (a *API) authorize(rt RouteInfo, next http.Handler) http.Handler {
 }
 
 func (a *API) serve(w http.ResponseWriter, r *http.Request, rt RouteInfo) {
-	if a.serveBrandingAsset(w, r) || a.servePresentation(w, r) || a.serveBookmarks(w, r) || a.serveFolders(w, r) || a.serveTags(w, r) || a.serveShortcuts(w, r) || a.serveDuplicates(w, r) || a.serveLinkChecks(w, r) || a.serveTrash(w, r) || a.serveShares(w, r) || a.serveMe(w, r) || a.serveTokens(w, r) || a.serveConnections(w, r) || a.serveBackups(w, r) || a.serveUserNotifications(w, r) || a.serveAlerts(w, r) || a.serveNotifications(w, r) || a.serveUpdates(w, r) || a.serveSecurity(w, r) || a.serveAccountAdmin(w, r) || a.serveAdmin(w, r) || a.serveTransfer(w, r) {
+	if a.serveBrandingAsset(w, r) || a.servePresentation(w, r) || a.serveSiteIcons(w, r) || a.serveBookmarks(w, r) || a.serveFolders(w, r) || a.serveTags(w, r) || a.serveShortcuts(w, r) || a.serveDuplicates(w, r) || a.serveLinkChecks(w, r) || a.serveTrash(w, r) || a.serveShares(w, r) || a.serveMe(w, r) || a.serveTokens(w, r) || a.serveConnections(w, r) || a.serveBackups(w, r) || a.serveUserNotifications(w, r) || a.serveAlerts(w, r) || a.serveNotifications(w, r) || a.serveUpdates(w, r) || a.serveSecurity(w, r) || a.serveAccountAdmin(w, r) || a.serveAdmin(w, r) || a.serveTransfer(w, r) {
 		return
 	}
 	server.WriteError(w, http.StatusNotFound, "not_found", "route not found")
@@ -667,6 +675,7 @@ func (a *API) serveBookmarks(w http.ResponseWriter, r *http.Request) bool {
 				writeDomainError(w, err)
 				return true
 			}
+			a.noteIcon(b.URL)
 			writeJSON(w, 201, bookmarkJSON(b))
 			return true
 		}
@@ -720,6 +729,9 @@ func (a *API) serveBookmarks(w http.ResponseWriter, r *http.Request) bool {
 			if err != nil {
 				writeDomainError(w, err)
 			} else {
+				if in.URL != nil {
+					a.noteIcon(b.URL)
+				}
 				writeJSON(w, 200, bookmarkJSON(b))
 			}
 			return true

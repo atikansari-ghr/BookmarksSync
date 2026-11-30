@@ -504,6 +504,34 @@ components:
         page: {type: integer, minimum: 0}
         limit: {type: integer, minimum: 1, maximum: 1000}
         hasMore: {type: boolean}
+    SiteIconStatus:
+      type: object
+      required: [enabled, origins, cached, missing, blocked, pending, due, cacheBytes, fetchAttempts, lastScanAt, lastFullScanAt, lastRefreshAt]
+      properties:
+        enabled: {type: boolean}
+        origins: {type: integer, format: int64, minimum: 0, description: Distinct public origins referenced by live bookmarks.}
+        cached: {type: integer, format: int64, minimum: 0}
+        missing: {type: integer, format: int64, minimum: 0, description: Reachable origins without a usable icon, or temporary failures awaiting retry.}
+        blocked: {type: integer, format: int64, minimum: 0, description: Origins that resolve to non-public addresses and always use the fallback.}
+        pending: {type: integer, format: int64, minimum: 0}
+        due: {type: integer, format: int64, minimum: 0}
+        cacheBytes: {type: integer, format: int64, minimum: 0}
+        fetchAttempts: {type: integer, format: int64, minimum: 0, description: Fetch attempts since the server started.}
+        lastScanAt: {type: [string, "null"], format: date-time}
+        lastFullScanAt: {type: [string, "null"], format: date-time}
+        lastRefreshAt: {type: [string, "null"], format: date-time}
+    SiteIconUpdate:
+      type: object
+      required: [enabled]
+      additionalProperties: false
+      properties:
+        enabled: {type: boolean}
+    SiteIconRefresh:
+      type: object
+      required: [scope]
+      additionalProperties: false
+      properties:
+        scope: {type: string, enum: [failed, all]}
     LinkCheckRequest:
       type: object
       required: [bookmarkIds]
@@ -1525,6 +1553,8 @@ paths:
         default:
           $ref: '#/components/responses/Error'
       summary: List Duplicates
+  /bookmarks/{id}/icon:
+    get: {operationId: getBookmarkIcon, security: [{sessionCookie: []}, {personalToken: []}], x-token-scope: 'bookmarks:read', description: "Returns the cached site icon of a bookmark visible in the selected scope, re-encoded as a PNG of at most 64x64 pixels. Icons are fetched only by the background site-icon queue (never during this request or any sync write) from the bookmark's public origin, and are addressed by bookmark id so the endpoint cannot be used to probe which sites are cached. An invisible bookmark and a bookmark without a cached icon are both 404; clients show their own fallback. Responses are privately cacheable for a day and carry an ETag; a matching If-None-Match is answered 304 Not Modified.", parameters: [{description: Select a shared folder scope instead of the private collection., in: query, name: share, required: false, schema: {format: int64, minimum: 1, type: integer}}, {name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}], responses: {"200": {content: {image/png: {schema: {type: string, format: binary}}}, description: Cached icon.}, default: {$ref: '#/components/responses/Error'}}, summary: Get Bookmark Icon}
   /link-checks:
     post: {operationId: submitLinkCheck, security: [{sessionCookie: []}, {personalToken: []}], x-token-scope: 'bookmarks:write', description: "Queues a public-only link check of 1-50 distinct bookmarks visible in the selected scope and returns the job (202). Only http and https URLs are contacted, and only at public addresses: every DNS answer and every redirect target (at most 5) is re-resolved and validated, private, loopback, link-local, IPv4-mapped, reserved and rebinding destinations are reported as blocked, other schemes as skipped, and each URL is bounded to 10 seconds and 1 MiB. Domains and addresses in the user setting linkcheck.exclusions are reported as excluded without being contacted; exclusions never permit a private destination. Needs write authority in the scope: a view-only share is refused (403), an invisible bookmark is 404 and queues nothing, and more than 5 unfinished jobs per user is 429. Jobs are persisted and resume after a restart without repeating finished checks.", requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/LinkCheckRequest'}}}, required: true}, responses: {"202": {content: {application/json: {schema: {$ref: '#/components/schemas/LinkCheckJob'}}}, description: Job queued.}, default: {$ref: '#/components/responses/Error'}}, parameters: [{description: Select a shared folder scope instead of the private collection., in: query, name: share, required: false, schema: {format: int64, minimum: 1, type: integer}}], summary: Submit Link Check}
   /link-checks/{id}:
@@ -1596,6 +1626,11 @@ paths:
   /admin/system: {get: {operationId: adminSystemInfo, security: [{sessionCookie: []}], x-admin-required: true, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/AdminSystem'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Admin System Info}}
   /admin/updates: {get: {operationId: adminUpdateCatalog, security: [{sessionCookie: []}], x-admin-required: true, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/UpdateCatalog'}}}, description: Published SHA-addressed Linux builds from the configured repository.}, default: {$ref: '#/components/responses/Error'}}, summary: List Available Updates}}
   /admin/updates/approve: {post: {operationId: adminApproveUpdate, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/UpdateApprovalRequest'}}}, required: true}, responses: {"202": {content: {application/json: {schema: {$ref: '#/components/schemas/UpdateApproval'}}}, description: Selected release was queued by the restricted host updater.}, default: {$ref: '#/components/responses/Error'}}, summary: Approve and Queue Software Update}}
+  /admin/site-icons:
+    get: {operationId: adminGetSiteIcons, security: [{sessionCookie: []}], x-admin-required: true, description: "Site-icon queue status: whether background fetching is enabled and aggregate counters only. No origins, URLs or users are ever returned.", responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/SiteIconStatus'}}}, description: Queue counters.}, default: {$ref: '#/components/responses/Error'}}, summary: Get Site Icon Status}
+    patch: {operationId: adminUpdateSiteIcons, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, description: "Turns background icon fetching on or off. Fetching is off until enabled. Cached icons are still served while it is off.", requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/SiteIconUpdate'}}}, required: true}, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/SiteIconStatus'}}}, description: Updated status.}, default: {$ref: '#/components/responses/Error'}}, summary: Update Site Icon Settings}
+  /admin/site-icons/refresh:
+    post: {operationId: adminRefreshSiteIcons, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, description: "Makes failed (or all) cached origins due again. Allowed once every 10 minutes (429 otherwise); fetching still runs through the bounded, rate-limited queue.", requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/SiteIconRefresh'}}}, required: true}, responses: {"202": {content: {application/json: {schema: {type: object, required: [queued], properties: {queued: {type: integer, format: int64, minimum: 0}}}}}, description: Entries made due.}, default: {$ref: '#/components/responses/Error'}}, summary: Refresh Site Icons}
   /admin/settings:
     get: {operationId: adminGetSettings, security: [{sessionCookie: []}], x-admin-required: true, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/SystemSettingsResponse'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Get System Settings}
     patch: {operationId: adminPatchSettings, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/SettingsPatchRequest'}}}, required: true}, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/SystemSettingsResponse'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Update System Settings}

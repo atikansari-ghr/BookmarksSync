@@ -356,6 +356,10 @@ export class WorkspaceApi {
   deleteBookmark(id: number) {
     return this.client.request<void>('DELETE', this.url(`/bookmarks/${id}`))
   }
+  /** Same-origin URL of a bookmark's cached site icon (404 when none is cached). */
+  iconUrl(id: number) {
+    return this.url(`/bookmarks/${id}/icon`)
+  }
   setFavorite(id: number, on: boolean) {
     return this.client.request<void>(on ? 'PUT' : 'DELETE', this.url(`/bookmarks/${id}/favorite`))
   }

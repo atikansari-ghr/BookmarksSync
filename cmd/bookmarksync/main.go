@@ -31,6 +31,7 @@ import (
 	"github.com/atikansari-ghr/BookmarksSync/internal/notifications"
 	"github.com/atikansari-ghr/BookmarksSync/internal/security"
 	"github.com/atikansari-ghr/BookmarksSync/internal/server"
+	"github.com/atikansari-ghr/BookmarksSync/internal/siteicons"
 	"github.com/atikansari-ghr/BookmarksSync/internal/updates"
 	"github.com/atikansari-ghr/BookmarksSync/internal/version"
 	"github.com/atikansari-ghr/BookmarksSync/internal/webui"
@@ -294,13 +295,29 @@ func serve(ctx context.Context, args []string, stderr io.Writer, getenv func(str
 			return err
 		}
 		go lc.Run(ctx)
+		// Site icons: a separate, disposable cache database and a bounded background
+		// queue. A cache that cannot be opened disables icons, never the server.
+		var siteIcons api.SiteIcons
+		if iconCache, err := siteicons.OpenCache(ctx, siteicons.CachePath(cfg.DataDir)); err != nil {
+			log.Warn("site icons disabled: cache unavailable", "error", err.Error())
+		} else {
+			defer iconCache.Close()
+			throttle := siteicons.NewHostThrottle(time.Second)
+			iconSvc, err := siteicons.NewService(ctx, iconCache, db.SQL(), siteicons.NewFetcher(siteicons.FetchConfig{Throttle: throttle.Wait}), siteicons.WithLogger(log))
+			if err != nil {
+				log.Warn("site icons disabled", "error", err.Error())
+			} else {
+				go iconSvc.Run(ctx)
+				siteIcons = iconSvc
+			}
+		}
 		updateCatalog := updates.NewCatalogService(updates.CatalogClient{})
 		var updateApply func(context.Context, string) (string, error)
 		if hostUpdater := updates.InstalledHostRunner(os.Getenv("BOOKMARKSYNC_UPDATE_SERVICE_USER")); hostUpdater != nil {
 			updateApply = hostUpdater.Start
 			log.Info("host update approvals enabled")
 		}
-		apiH, err := api.New(api.Options{Auth: authH, Identity: ids, Bookmarks: bm, LinkChecks: lc, Backups: backupAPI{manager: backupManager}, Notifications: notificationService, NotificationUsers: userNotificationService, UpdateCatalog: updateCatalog.List, UpdateApply: updateApply, AssetMu: assetMu, Logger: log, Health: health.New(cfg.DataDir), Readiness: db, SyncErrors: adapter.SyncErrors, AssetDir: filepath.Join(cfg.DataDir, "branding"), Security: protection, Alerts: alertService,
+		apiH, err := api.New(api.Options{Auth: authH, Identity: ids, Bookmarks: bm, LinkChecks: lc, SiteIcons: siteIcons, Backups: backupAPI{manager: backupManager}, Notifications: notificationService, NotificationUsers: userNotificationService, UpdateCatalog: updateCatalog.List, UpdateApply: updateApply, AssetMu: assetMu, Logger: log, Health: health.New(cfg.DataDir), Readiness: db, SyncErrors: adapter.SyncErrors, AssetDir: filepath.Join(cfg.DataDir, "branding"), Security: protection, Alerts: alertService,
 			System: api.SystemInfo{Version: version.Current().Version, Commit: version.Current().Commit, PublicOrigin: cfg.PublicOrigin,
 				PasskeysEnabled: passkeysEnabled, OIDCProviders: configuredOIDCNames(cfg.OIDCProviders),
 				GeoIPAvailable: geoDB.Available(), GeoIPBuildTime: geoBuildTime(geoDB), GeoIPStatus: func() (bool, time.Time) { return geoDB.Available(), geoDB.BuildTime() }, TrustedProxyCount: len(cfg.TrustedProxies)}})
