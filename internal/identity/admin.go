@@ -372,7 +372,7 @@ var settingValidators = map[string]func(string) bool{
 	},
 	// Interface style (spec section 4): Clean, Glass, or Hybrid (the new-user default).
 	"ui.style": func(v string) bool { return v == "clean" || v == "glass" || v == "hybrid" },
-	// Accent palette, carried over from the older combined themes by migration 0021.
+	// Accent palette, carried over from the older combined themes by migration 0022.
 	"ui.accent":               func(v string) bool { return v == "ocean" || v == "midnight" || v == "warm" || v == "slate" },
 	"ui.color-scheme":         func(v string) bool { return v == "light" || v == "dark" },
 	"ui.reduced-transparency": func(v string) bool { return v == "true" || v == "false" },

@@ -2,7 +2,7 @@
  * Interface styles (spec section 4). A person's appearance is a style (Clean, Glass
  * or Hybrid), an accent palette, light or dark colors, and two comfort switches.
  * Older combined themes ("ocean-glass", "classic", ...) are read as a style plus an
- * accent so a saved choice is never discarded; migration 0021 stores the same
+ * accent so a saved choice is never discarded; migration 0022 stores the same
  * mapping on the server.
  */
 export type UIStyle = 'clean' | 'glass' | 'hybrid'
