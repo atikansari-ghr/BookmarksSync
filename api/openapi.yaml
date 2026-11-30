@@ -836,7 +836,7 @@ components:
       properties:
         id: {type: integer, format: int64}
         createdAt: {type: string, format: date-time}
-        event: {type: string, description: "Fixed event code, e.g. login_succeeded, login_failed, ip_blocked, ip_block_created, ip_unblocked, security_settings_updated."}
+        event: {type: string, description: "Fixed event code, e.g. login_succeeded, login_failed, ip_blocked, ip_block_created, ip_unblocked, security_settings_updated, temporary_login_succeeded."}
         outcome: {type: string, enum: [success, failure, denied]}
         method: {type: string, enum: [password, reauth, second_factor, app_credential, passkey, oidc]}
         actorId: {type: integer, format: int64}

@@ -351,6 +351,15 @@ func (s *Service) RecordSuccess(ctx context.Context, r *http.Request, method str
 	s.audit(context.WithoutCancel(ctx), Event{Event: EventLoginSucceeded, Outcome: OutcomeSuccess, Method: method, ActorID: userID, TargetType: "user", TargetID: userID, IP: ClientIP(r)})
 }
 
+// RecordTemporaryLogin audits a sign-in with an administrator-issued temporary
+// password. The alerts package turns it into a notice for administrators.
+func (s *Service) RecordTemporaryLogin(ctx context.Context, r *http.Request, userID int64) {
+	if s == nil || userID <= 0 {
+		return
+	}
+	s.audit(context.WithoutCancel(ctx), Event{Event: EventTemporaryLogin, Outcome: OutcomeSuccess, Method: MethodPassword, ActorID: userID, TargetType: "user", TargetID: userID, IP: ClientIP(r)})
+}
+
 func (s *Service) failureAuditBudgetLocked(now time.Time) bool {
 	minute := now.Unix() / 60
 	if minute != s.auditMinute {
