@@ -7,6 +7,8 @@ import { AdminNotifications } from '../components/AdminNotifications'
 import { AdminSiteIcons } from '../components/AdminSiteIcons'
 import { AdminUpdates } from '../components/AdminUpdates'
 import { useApp } from '../context'
+import { AdminSecurityProtection } from '../components/AdminSecurityProtection'
+import { AdminActivityTraffic } from '../components/AdminActivityTraffic'
 
 type AdminUser = { id: number; username: string; active: boolean; isAdmin: boolean; bookmarkCount: number; folderCount: number; storageBytes: number; connectionCount: number; themeDefault?: string | null }
 type Health = { cpuPercent: number | null; memory: { totalBytes: number; usedBytes: number; percent: number } | null; disk: { totalBytes: number; usedBytes: number; percent: number } | null; uptimeSeconds: number | null; unavailable: string[]; dbReady: boolean; syncErrors: number }
@@ -81,6 +83,7 @@ function Admin() {
     return () => { live = false }
   }, [client])
 
+  const accountNames = Object.fromEntries(users.map((u) => [u.id, u.username]))
   function setBrand(key: string, value: string) { setBranding((prev) => ({ ...prev, [key]: value })); setNotice('') }
   async function saveBranding(e: FormEvent) {
     e.preventDefault()
@@ -152,6 +155,9 @@ function Admin() {
         </div>
         {!!health?.unavailable.length && <p className="muted small">Unavailable metrics: {health.unavailable.join(', ')}.</p>}
       </section>
+
+      <AdminSecurityProtection accountNames={accountNames} />
+      <AdminActivityTraffic accountNames={accountNames} />
 
       <AdminUpdates />
       <AdminBackups />

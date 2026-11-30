@@ -434,3 +434,52 @@ a.bm-title { color: var(--ink); text-underline-offset: 3px; }
 .list.compact { gap: 4px; max-height: 40vh; overflow-y: auto; }
 .wrap-anywhere { overflow-wrap: anywhere; }
 .tags-page .list-item .row input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--teal); flex: none; }
+
+/* Admin sign-in protection, security audit and traffic */
+.secprot-rule, .secprot-manual { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; align-items: end; }
+.secprot-manual .secprot-note { grid-column: span 2; }
+.secprot-check { display: inline-flex; gap: 8px; align-items: center; font-weight: 600; }
+.secprot-check input { width: 18px; height: 18px; accent-color: var(--teal); }
+.secprot-check-field { min-height: 44px; }
+.secprot-blocks, .secaudit-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.secaudit-list { max-height: 460px; overflow-y: auto; padding-right: 6px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.secprot-block { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.secprot-block.ended { opacity: .72; }
+.secprot-block-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.secprot-address { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.secprot-warning { color: var(--danger); font-weight: 600; margin: 0; }
+.secprot-filters { display: flex; gap: 8px; flex-wrap: wrap; }
+.secprot-filters .field { margin: 0; }
+.secaudit-list li { display: grid; grid-template-columns: 10px 1fr auto; gap: 10px; align-items: baseline; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.secaudit-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.secaudit-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--teal); align-self: center; }
+.secaudit-dot.failure, .secaudit-dot.denied { background: var(--danger); }
+.sectraffic-chart { margin: 0; display: grid; gap: 6px; }
+.sectraffic-bars { display: flex; align-items: flex-end; gap: 2px; height: 140px; padding-bottom: 1px; border-bottom: 1px solid var(--line); }
+.sectraffic-bar { position: relative; flex: 1 1 0; min-width: 0; height: 100%; display: flex; align-items: flex-end; border-radius: 4px 4px 0 0; outline: none; }
+.sectraffic-bar span { display: block; width: 100%; background: var(--teal); border-radius: 4px 4px 0 0; }
+.sectraffic-bar:hover span, .sectraffic-bar:focus-visible span { background: var(--teal-bright); }
+.sectraffic-bar:focus-visible { box-shadow: var(--focus); }
+:root[data-scheme="dark"] .sectraffic-bar::after { color: #101b2a; }
+.sectraffic-bar:hover::after, .sectraffic-bar:focus-visible::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 3; width: max-content; max-width: 220px; padding: 6px 9px; border-radius: 8px; background: var(--ink); color: #fff; font-size: .8rem; line-height: 1.3; pointer-events: none; }
+.sectraffic-bar:first-child:hover::after, .sectraffic-bar:first-child:focus-visible::after { left: 0; transform: none; }
+.sectraffic-bar:last-child:hover::after, .sectraffic-bar:last-child:focus-visible::after { left: auto; right: 0; transform: none; }
+.sectraffic-axis { display: flex; justify-content: space-between; }
+.sectraffic-breakdowns { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.sectraffic-breakdown { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--glass-strong); }
+.sectraffic-breakdown h4 { margin: 0 0 8px; font-size: .95rem; }
+.sectraffic-breakdown table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+.sectraffic-breakdown th, .sectraffic-breakdown td { padding: 4px 0; text-align: left; font-weight: 400; vertical-align: middle; }
+.sectraffic-breakdown thead th { font-weight: 700; }
+.sectraffic-breakdown th[scope="row"] { overflow-wrap: anywhere; padding-right: 8px; }
+.sectraffic-breakdown .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; padding-left: 8px; }
+.sectraffic-meter { display: block; width: 70px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.sectraffic-meter span { display: block; height: 100%; background: var(--teal); border-radius: 3px; }
+.sectraffic-recorder summary { cursor: pointer; font-weight: 600; }
+@media (max-width: 520px) {
+  .secprot-manual .secprot-note { grid-column: 1 / -1; }
+  .secprot-block { align-items: flex-start; flex-direction: column; }
+  .secaudit-list li { grid-template-columns: 10px 1fr; }
+  .secaudit-list li time { grid-column: 2; }
+  .sectraffic-meter { width: 44px; }
+}
