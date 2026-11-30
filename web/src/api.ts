@@ -52,6 +52,24 @@ export class Client {
     return this.handle<T>(await this.send('POST', path, body, contentType))
   }
 
+  /** Sends a binary file (country database upload), prompting for reauthentication once if needed. */
+  async uploadBinary<T = unknown>(path: string, body: Blob): Promise<T> {
+    const send = () => {
+      const headers: Record<string, string> = { Accept: 'application/json', 'Content-Type': 'application/octet-stream' }
+      if (this.csrf) headers['X-CSRF-Token'] = this.csrf
+      return fetch(path, { method: 'POST', headers, body, credentials: 'same-origin', cache: 'no-store' })
+    }
+    let res = await send()
+    if (res.status === 403 && this.onReauth) {
+      const err = await errorFrom(res.clone())
+      if (err.code === 'reauthentication_required') {
+        if (!(await this.onReauth())) throw new ApiError(0, CANCELLED, 'Cancelled.')
+        res = await send()
+      }
+    }
+    return this.handle<T>(res)
+  }
+
   /** Sends multipart form data without overriding its generated content type boundary. */
   async uploadForm<T = unknown>(path: string, body: FormData): Promise<T> {
     let res = await this.sendForm(path, body)

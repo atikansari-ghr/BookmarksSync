@@ -28,6 +28,14 @@ const (
 	EnvTrustedProxies  = "BOOKMARKSYNC_TRUSTED_PROXIES"
 	EnvManagementCIDRs = "BOOKMARKSYNC_MANAGEMENT_CIDRS"
 	EnvGeoIPDB         = "BOOKMARKSYNC_GEOIP_DB"
+	EnvGeoIPUpdates    = "BOOKMARKSYNC_GEOIP_UPDATES"
+
+	// GeoIPUpdatesHost leaves the country database, its MaxMind credentials and its
+	// schedule to the host (Debian timer or Docker updater profile).
+	GeoIPUpdatesHost = "host"
+	// GeoIPUpdatesApp lets administrators manage credentials, uploads and the weekly
+	// schedule in the web UI; the server writes the database file itself.
+	GeoIPUpdatesApp = "app"
 
 	databaseFile = "bookmarksync.db"
 )
@@ -51,6 +59,23 @@ type Config struct {
 	ManagementCIDRs []netip.Prefix
 	// GeoIPDBPath points to a separately provisioned MaxMind Country MMDB file.
 	GeoIPDBPath string
+	// GeoIPUpdates is "host" or "app" (see GeoIPUpdatesHost/GeoIPUpdatesApp). Unset, it
+	// is "host" when GeoIPDBPath is configured, so existing installations keep their
+	// host-managed updater, and "app" otherwise.
+	GeoIPUpdates string
+}
+
+// GeoIPDatabasePath is the country database the server reads: the configured path,
+// or for a server-managed database without one, geoip/GeoLite2-Country.mmdb in the
+// data directory. Empty means no database is configured.
+func (c Config) GeoIPDatabasePath() string {
+	if c.GeoIPDBPath != "" {
+		return c.GeoIPDBPath
+	}
+	if c.GeoIPUpdates == GeoIPUpdatesApp {
+		return filepath.Join(c.DataDir, "geoip", "GeoLite2-Country.mmdb")
+	}
+	return ""
 }
 
 // Parse builds a Config from defaults, then environment, then flags (flags win).
@@ -187,6 +212,17 @@ func Parse(args []string, getenv func(string) string) (Config, error) {
 		return Config{}, fmt.Errorf("invalid %s: %w", EnvManagementCIDRs, err)
 	}
 	cfg.GeoIPDBPath = strings.TrimSpace(getenv(EnvGeoIPDB))
+	switch mode := strings.ToLower(strings.TrimSpace(getenv(EnvGeoIPUpdates))); mode {
+	case "":
+		cfg.GeoIPUpdates = GeoIPUpdatesApp
+		if cfg.GeoIPDBPath != "" {
+			cfg.GeoIPUpdates = GeoIPUpdatesHost
+		}
+	case GeoIPUpdatesHost, GeoIPUpdatesApp:
+		cfg.GeoIPUpdates = mode
+	default:
+		return Config{}, fmt.Errorf("invalid %s: use host or app", EnvGeoIPUpdates)
+	}
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
 	}
