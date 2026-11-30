@@ -13,6 +13,8 @@ import { OidcComplete } from './pages/OidcComplete'
 import { OrganizerPage } from './pages/OrganizerPage'
 import { SecurityPage } from './pages/SecurityPage'
 import { ConnectPage } from './pages/ConnectPage'
+import { EnrollmentPage } from './pages/EnrollmentPage'
+import { InvitePage } from './pages/InvitePage'
 
 function currentPath() {
   return window.location.pathname.replace(/\/+$/, '') || '/'
@@ -85,7 +87,8 @@ export function App() {
   }, [presentation])
 
   useEffect(() => {
-    if (!session) return
+    // A restricted enrollment session may read nothing but its own state.
+    if (!session || session.passwordChangeRequired) return
     if (themeOwner.current !== session.user.id) {
       themeOwner.current = session.user.id
       themeTouched.current = false
@@ -101,7 +104,7 @@ export function App() {
       })
     }).catch(() => undefined)
     return () => { live = false }
-  }, [client, session?.user.id])
+  }, [client, session?.user.id, session?.passwordChangeRequired])
 
   const updateTheme = useCallback<AppContextValue['setTheme']>((v) => {
     themeTouched.current = true
@@ -151,9 +154,15 @@ export function App() {
     case '/alerts':
       page = <AlertsPage />
       break
+    case '/auth/invite':
+      page = <InvitePage />
+      break
     default:
       page = <LoginPage />
   }
+  // A temporary-password sign-in yields a restricted session that the server refuses
+  // for everything except replacing the password, so no other page is rendered.
+  if (session?.passwordChangeRequired && path !== '/auth/invite') page = <EnrollmentPage />
 
   return (
     <AppContext.Provider value={ctx}>
