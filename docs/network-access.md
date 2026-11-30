@@ -76,7 +76,7 @@ bookmarksync network reset-geo --data-dir /var/lib/bookmarksync
 | `host` (default when `BOOKMARKSYNC_GEOIP_DB` is set) | `BOOKMARKSYNC_GEOIP_DB`, written by the Debian timer or Docker updater profile | `/etc/bookmarksync/GeoIP.conf` or the Docker secret, outside BookmarksSync | Status only |
 | `app` (default when `BOOKMARKSYNC_GEOIP_DB` is unset) | `BOOKMARKSYNC_GEOIP_DB` if set, otherwise `geoip/GeoLite2-Country.mmdb` in the data directory; the server must be able to write to its directory | Entered in the admin UI | Account ID and license key, upload, **Update now**, weekly schedule |
 
-Existing installations keep `host` mode, so nothing changes on upgrade and the host updater and the server never both run a schedule. The two sources are never merged: in `host` mode the UI cannot see or change the host's credentials, and in `app` mode the host updater should be switched off.
+Existing installations keep `host` mode, so nothing changes on upgrade and the host updater and the server never both run a schedule. The Docker `compose.yaml` always sets `BOOKMARKSYNC_GEOIP_DB` and defaults `BOOKMARKSYNC_GEOIP_UPDATES` to `host`, so a Docker deployment shows **no account ID or license key fields** until both variables are set for `app` mode in its `.env` (see [Docker operations](docker-operations.md#server-managed-country-database)). If the fields are missing in the admin UI, check this setting first. The two sources are never merged: in `host` mode the UI cannot see or change the host's credentials, and in `app` mode the host updater should be switched off.
 
 In `app` mode:
 

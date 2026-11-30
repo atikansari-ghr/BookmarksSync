@@ -93,7 +93,7 @@ docker compose --profile geoip stop geoip-updater
 docker compose up -d --no-build
 ```
 
-Put both variables in the deployment's `.env` so they survive. The container needs outbound HTTPS to `download.maxmind.com` and `*.r2.cloudflarestorage.com`. The MaxMind secret file is no longer used and can be removed.
+Put both variables in the deployment's `.env` so they survive. Without them Compose keeps the `host` default and the admin UI shows status only, with no credential fields. On a host with no existing database file, skip the seeding step: set the two variables, restart, then enter the credentials and press **Update now**. The container needs outbound HTTPS to `download.maxmind.com` and `*.r2.cloudflarestorage.com`. The MaxMind secret file is no longer used and can be removed.
 
 ## Host maintenance commands
 
