@@ -36,6 +36,7 @@ var pages = map[string]bool{
 	"/auth":               true,
 	"/auth/login":         true,
 	"/auth/security":      true,
+	"/auth/invite":        true,
 	"/auth/oidc/complete": true,
 }
 
