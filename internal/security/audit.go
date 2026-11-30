@@ -17,6 +17,7 @@ const (
 	EventIPBlockCreated  = "ip_block_created"
 	EventIPUnblocked     = "ip_unblocked"
 	EventSettingsUpdated = "security_settings_updated"
+	EventTemporaryLogin  = "temporary_login_succeeded"
 )
 
 // Audit outcomes.
