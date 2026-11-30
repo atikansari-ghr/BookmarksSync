@@ -4,6 +4,7 @@ import { AppContext, useApp as useAppFromProvider, type AppContextValue } from '
 import { Dialog } from './components/Dialog'
 import { DuplicatesPage } from './pages/DuplicatesPage'
 import { ShortcutsPage } from './pages/ShortcutsPage'
+import { AlertsPage } from './pages/AlertsPage'
 import { TagsPage } from './pages/TagsPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { AdminPage } from './pages/AdminPage'
@@ -149,6 +150,9 @@ export function App() {
       break
     case '/shortcuts':
       page = <ShortcutsPage />
+      break
+    case '/alerts':
+      page = <AlertsPage />
       break
     case '/auth/invite':
       page = <InvitePage />

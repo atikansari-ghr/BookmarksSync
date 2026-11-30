@@ -6,6 +6,7 @@ import { AdminBackups } from '../components/AdminBackups'
 import { AdminNetworkPolicy } from '../components/AdminNetworkPolicy'
 import { AdminGeoDatabase } from '../components/AdminGeoDatabase'
 import { AdminNotifications } from '../components/AdminNotifications'
+import { AdminAlerts } from '../components/AdminAlerts'
 import { AdminSiteIcons } from '../components/AdminSiteIcons'
 import { AdminUpdates } from '../components/AdminUpdates'
 import { AdminUsers } from '../components/AdminUsers'
@@ -112,6 +113,7 @@ function Admin() {
       <AdminUpdates />
       <AdminBackups />
       <AdminNotifications />
+      <AdminAlerts />
       <AdminSiteIcons />
 
       <AdminNetworkPolicy />
