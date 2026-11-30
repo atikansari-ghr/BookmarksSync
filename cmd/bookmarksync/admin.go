@@ -7,6 +7,8 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -14,6 +16,7 @@ import (
 	"github.com/atikansari-ghr/BookmarksSync/internal/bookmarks"
 	"github.com/atikansari-ghr/BookmarksSync/internal/config"
 	"github.com/atikansari-ghr/BookmarksSync/internal/database"
+	"github.com/atikansari-ghr/BookmarksSync/internal/geoip"
 	"github.com/atikansari-ghr/BookmarksSync/internal/identity"
 	"github.com/atikansari-ghr/BookmarksSync/internal/network"
 	"github.com/atikansari-ghr/BookmarksSync/internal/security"
@@ -39,6 +42,7 @@ type cmdOpts struct {
 	dataDir                            string
 	username, label, mode, owner, user string
 	geoFile                            string
+	geoTarget                          string
 	shareOwner                         string
 	folderID, shareFolder, id          int64
 	admin, passwordStdin, active       bool
@@ -114,6 +118,12 @@ var adminGroups = map[string][]adminCmd{
 		{name: "validate-geo", summary: "validate a GeoIP Country database and print its build time",
 			flags: "  --file PATH   path to an MMDB Country database\n",
 			setup: func(fs *flag.FlagSet, o *cmdOpts) { fs.StringVar(&o.geoFile, "file", "", "") }, run: networkValidateGeo},
+		{name: "import-geo", summary: "validate a Country database and install it as the server-managed database",
+			flags: "  --file PATH   path to an MMDB Country database\n  --target PATH database to replace (default: geoip/GeoLite2-Country.mmdb in the data directory)\n",
+			setup: func(fs *flag.FlagSet, o *cmdOpts) {
+				fs.StringVar(&o.geoFile, "file", "", "")
+				fs.StringVar(&o.geoTarget, "target", "", "")
+			}, run: networkImportGeo},
 		{name: "blocks", summary: "list client addresses blocked after failed sign-ins or by an administrator",
 			flags: "  --history   include expired and lifted blocks\n",
 			setup: func(fs *flag.FlagSet, o *cmdOpts) { fs.BoolVar(&o.history, "history", false, "") }, run: networkBlocks},
@@ -191,7 +201,7 @@ func admin(ctx context.Context, args []string, stdin io.Reader, stdout, stderr i
 		fmt.Fprintf(stderr, "bookmarksync: unexpected argument (passwords and secrets are never accepted as arguments)\n\n%s", cmdUsage(group, *cmd))
 		return 2
 	}
-	if group == "network" && cmd.name == "validate-geo" {
+	if group == "network" && (cmd.name == "validate-geo" || cmd.name == "import-geo") {
 		e := &adminEnv{ctx: ctx, stdout: stdout, stderr: stderr, o: o}
 		if err := cmd.run(e, fs); err != nil {
 			var usage errUsage
@@ -342,6 +352,37 @@ func networkValidateGeo(e *adminEnv, _ *flag.FlagSet) error {
 	}
 	defer db.Close()
 	fmt.Fprintf(e.stdout, "GeoIP country database valid; build time %s\n", db.BuildTime().UTC().Format(time.RFC3339))
+	return nil
+}
+
+// networkImportGeo installs a validated database atomically, for example to seed a
+// server-managed database (BOOKMARKSYNC_GEOIP_UPDATES=app) from an existing
+// host-managed file before switching modes. The previous file is kept on failure.
+func networkImportGeo(e *adminEnv, _ *flag.FlagSet) error {
+	if e.o.geoFile == "" {
+		return usageErr("--file is required")
+	}
+	target := e.o.geoTarget
+	if target == "" {
+		target = config.Config{DataDir: e.o.dataDir, GeoIPUpdates: config.GeoIPUpdatesApp}.GeoIPDatabasePath()
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
+		return fmt.Errorf("create database directory: %w", err)
+	}
+	src, err := os.Open(e.o.geoFile)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	inst, err := geoip.Install(src, target, "")
+	if err != nil {
+		return err
+	}
+	state := "installed"
+	if !inst.Changed {
+		state = "already installed"
+	}
+	fmt.Fprintf(e.stdout, "%s %s (build time %s) at %s; a running server picks it up within 30 seconds\n", inst.Edition, state, inst.BuildTime.Format(time.RFC3339), target)
 	return nil
 }
 

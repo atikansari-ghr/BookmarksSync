@@ -24,6 +24,7 @@ import (
 	"github.com/atikansari-ghr/BookmarksSync/internal/config"
 	"github.com/atikansari-ghr/BookmarksSync/internal/database"
 	"github.com/atikansari-ghr/BookmarksSync/internal/floccus"
+	"github.com/atikansari-ghr/BookmarksSync/internal/geoip"
 	"github.com/atikansari-ghr/BookmarksSync/internal/health"
 	"github.com/atikansari-ghr/BookmarksSync/internal/identity"
 	"github.com/atikansari-ghr/BookmarksSync/internal/linkcheck"
@@ -214,6 +215,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, getenv func(str
 		return fmt.Errorf("listen: %w", err)
 	}
 	var idOpts []identity.Option
+	var instanceKey []byte
 	passkeysEnabled := false
 	if cfg.PublicOrigin != "" {
 		// The instance key encrypts TOTP seeds. It must be private and is never
@@ -224,6 +226,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, getenv func(str
 			_ = ln.Close()
 			return err
 		}
+		instanceKey = key
 		idOpts = append(idOpts, identity.WithInstanceKey(key))
 		if rp, err := identity.NewRelyingParty(cfg.PublicOrigin); err != nil {
 			log.Warn("passkeys disabled", "reason", err.Error())
@@ -235,11 +238,19 @@ func serve(ctx context.Context, args []string, stderr io.Writer, getenv func(str
 	ids := identity.New(db.SQL(), idOpts...)
 	var geoDB *network.ReloadingCountryDatabase
 	var countryLookup network.CountryLookup
-	if cfg.GeoIPDBPath == "" {
+	geoPath := cfg.GeoIPDatabasePath()
+	if cfg.GeoIPUpdates == config.GeoIPUpdatesApp {
+		// Server-managed database, by default in the data directory (not part of
+		// backups: it is downloaded or uploaded again after a restore).
+		if err := os.MkdirAll(filepath.Dir(geoPath), 0o750); err != nil {
+			log.Warn("GeoIP database directory could not be created", "error", err.Error())
+		}
+	}
+	if geoPath == "" {
 		log.Warn("GeoIP country database is not configured; all clients outside configured management CIDRs will be denied")
 	} else {
 		var err error
-		geoDB, err = network.NewReloadingCountryDatabase(cfg.GeoIPDBPath)
+		geoDB, err = network.NewReloadingCountryDatabase(geoPath)
 		countryLookup = geoDB
 		defer geoDB.Close()
 		if err != nil {
@@ -325,13 +336,41 @@ func serve(ctx context.Context, args []string, stderr io.Writer, getenv func(str
 				siteIcons = iconSvc
 			}
 		}
+		// MaxMind credentials, uploads and the weekly schedule (server-managed mode
+		// only; a host-managed database shows status and is changed on the host).
+		var geoUpdates api.GeoIPUpdates
+		if geoPath != "" {
+			var sealer geoip.Sealer
+			if box, err := identity.NewSecretBox(instanceKey); err == nil {
+				sealer = box
+			}
+			geoService, err := geoip.New(ctx, geoip.Options{DB: db.SQL(), Mode: geoip.Mode(cfg.GeoIPUpdates), DatabasePath: geoPath, Sealer: sealer, Logger: log,
+				Reload: geoDB.Refresh,
+				Loaded: func() (string, time.Time, bool) { return geoDB.DatabaseType(), geoDB.BuildTime(), geoDB.Available() },
+				OnFinish: func(r geoip.Run) {
+					outcome := security.OutcomeSuccess
+					event := "geoip_update_succeeded"
+					if r.State == "failed" {
+						outcome, event = security.OutcomeFailure, "geoip_update_failed"
+					}
+					if err := protection.Record(context.WithoutCancel(ctx), security.Event{Event: event, Outcome: outcome, ActorID: r.ActorID, TargetType: "system"}); err != nil {
+						log.Warn("geoip audit failed", "error", err.Error())
+					}
+				}})
+			if err != nil {
+				_ = ln.Close()
+				return err
+			}
+			go geoService.Run(ctx)
+			geoUpdates = geoService
+		}
 		updateCatalog := updates.NewCatalogService(updates.CatalogClient{})
 		var updateApply func(context.Context, string) (string, error)
 		if hostUpdater := updates.InstalledHostRunner(os.Getenv("BOOKMARKSYNC_UPDATE_SERVICE_USER")); hostUpdater != nil {
 			updateApply = hostUpdater.Start
 			log.Info("host update approvals enabled")
 		}
-		apiH, err := api.New(api.Options{Auth: authH, Identity: ids, Bookmarks: bm, LinkChecks: lc, SiteIcons: siteIcons, Backups: backupAPI{manager: backupManager}, Notifications: notificationService, NotificationUsers: userNotificationService, UpdateCatalog: updateCatalog.List, UpdateApply: updateApply, AssetMu: assetMu, Logger: log, Health: health.New(cfg.DataDir), Readiness: db, SyncErrors: adapter.SyncErrors, AssetDir: filepath.Join(cfg.DataDir, "branding"), Security: protection, Alerts: alertService, NetworkPolicy: policyStore, NetworkGate: networkGate,
+		apiH, err := api.New(api.Options{Auth: authH, Identity: ids, Bookmarks: bm, LinkChecks: lc, SiteIcons: siteIcons, Backups: backupAPI{manager: backupManager}, Notifications: notificationService, NotificationUsers: userNotificationService, UpdateCatalog: updateCatalog.List, UpdateApply: updateApply, AssetMu: assetMu, Logger: log, Health: health.New(cfg.DataDir), Readiness: db, SyncErrors: adapter.SyncErrors, AssetDir: filepath.Join(cfg.DataDir, "branding"), Security: protection, Alerts: alertService, NetworkPolicy: policyStore, NetworkGate: networkGate, GeoIP: geoUpdates,
 			System: api.SystemInfo{Version: version.Current().Version, Commit: version.Current().Commit, PublicOrigin: cfg.PublicOrigin,
 				PasskeysEnabled: passkeysEnabled, OIDCProviders: configuredOIDCNames(cfg.OIDCProviders),
 				GeoIPAvailable: geoDB.Available(), GeoIPBuildTime: geoBuildTime(geoDB), GeoIPStatus: func() (bool, time.Time) { return geoDB.Available(), geoDB.BuildTime() }, GeoIPEdition: geoDB.DatabaseType, TrustedProxyCount: len(cfg.TrustedProxies)}})
