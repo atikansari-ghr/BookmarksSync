@@ -414,13 +414,20 @@ func (a *API) serveAdmin(w http.ResponseWriter, r *http.Request) bool {
 	if !strings.HasPrefix(p, "/api/v1/admin/") {
 		return false
 	}
-	if p == "/api/v1/admin/network-access" {
-		geoAvailable, geoBuilt := a.system.GeoIPAvailable, a.system.GeoIPBuildTime
-		if a.system.GeoIPStatus != nil {
-			geoAvailable, geoBuilt = a.system.GeoIPStatus()
-		}
-		switch r.Method {
-		case http.MethodGet:
+	if p == "/api/v1/admin/network-access" && r.Method == http.MethodGet {
+		// Read-only summary kept for earlier clients; changes go through the versioned
+		// /api/v1/admin/network-policy routes with confirmation and rollback.
+		geoAvailable, geoBuilt, _ := a.geoStatus()
+		var mode string
+		countries := []string{}
+		if a.networkPolicy != nil {
+			st, err := a.networkPolicy.State(r.Context())
+			if err != nil {
+				server.WriteError(w, http.StatusServiceUnavailable, "network_policy_unavailable", "network policy is unavailable")
+				return true
+			}
+			mode, countries = st.Effective().Policy.Mode, st.Effective().Policy.Countries
+		} else {
 			settings, err := a.ids.SystemSettings(r.Context())
 			if err != nil {
 				writeDomainError(w, err)
@@ -431,47 +438,12 @@ func (a *API) serveAdmin(w http.ResponseWriter, r *http.Request) bool {
 				server.WriteError(w, http.StatusServiceUnavailable, "network_policy_unavailable", "network policy is unavailable")
 				return true
 			}
-			writeJSON(w, http.StatusOK, map[string]any{"mode": policy.Mode, "countries": policy.Countries,
-				"geoDatabaseAvailable": geoAvailable, "geoDatabaseBuildTime": geoBuildTime(geoBuilt),
-				"trustedProxyCount": a.system.TrustedProxyCount})
-			return true
-		case http.MethodPatch:
-			var in struct {
-				Mode      string   `json:"mode"`
-				Countries []string `json:"countries"`
-			}
-			if !decodeJSON(w, r, &in) {
-				return true
-			}
-			if in.Countries == nil {
-				server.WriteError(w, http.StatusBadRequest, "invalid_request", "countries must be a list")
-				return true
-			}
-			codes, err := network.NormalizeCountryCodes(in.Countries)
-			policy := network.Policy{Mode: in.Mode, Countries: codes}
-			if err != nil || network.ValidatePolicy(policy) != nil {
-				server.WriteError(w, http.StatusBadRequest, "invalid_request", "invalid country access policy")
-				return true
-			}
-			mode, countries := policy.Mode, strings.Join(policy.Countries, ",")
-			settings, err := a.ids.UpdateSystemSettings(r.Context(), map[string]*string{
-				network.SettingGeoMode: &mode, network.SettingGeoCountries: &countries,
-			})
-			if err != nil {
-				writeDomainError(w, err)
-				return true
-			}
-			a.recordAdminActivity(r, "system_settings_updated", "system", 0)
-			updated, err := network.PolicyFromSettings(settings)
-			if err != nil {
-				server.WriteError(w, http.StatusInternalServerError, "network_policy_unavailable", "network policy could not be loaded")
-			} else {
-				writeJSON(w, http.StatusOK, map[string]any{"mode": updated.Mode, "countries": updated.Countries,
-					"geoDatabaseAvailable": geoAvailable, "geoDatabaseBuildTime": geoBuildTime(geoBuilt),
-					"trustedProxyCount": a.system.TrustedProxyCount})
-			}
-			return true
+			mode, countries = policy.Mode, policy.Countries
 		}
+		writeJSON(w, http.StatusOK, map[string]any{"mode": mode, "countries": countries,
+			"geoDatabaseAvailable": geoAvailable, "geoDatabaseBuildTime": geoBuildTime(geoBuilt),
+			"trustedProxyCount": a.system.TrustedProxyCount})
+		return true
 	}
 	if p == "/api/v1/admin/health" && r.Method == http.MethodGet {
 		if a.health == nil {

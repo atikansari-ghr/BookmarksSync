@@ -101,6 +101,19 @@ func (db *ReloadingCountryDatabase) BuildTime() time.Time {
 	return db.current.BuildTime()
 }
 
+// DatabaseType reports the loaded edition (GeoLite2-Country or GeoIP2-Country).
+func (db *ReloadingCountryDatabase) DatabaseType() string {
+	if db == nil {
+		return ""
+	}
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	if db.current == nil || db.closed {
+		return ""
+	}
+	return db.current.DatabaseType()
+}
+
 func (db *ReloadingCountryDatabase) Close() error {
 	if db == nil {
 		return nil
