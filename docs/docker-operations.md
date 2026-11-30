@@ -79,6 +79,22 @@ curl --fail http://127.0.0.1:8080/readyz
 These are operator acceptance checks. Fake-updater regression tests do not prove
 a live MaxMind account, download, country lookup or production policy works.
 
+## Server-managed country database
+
+Instead of the `geoip` profile, administrators can enter the MaxMind account ID and license key, upload databases and schedule weekly updates in the admin UI (see [Network access](network-access.md#managing-the-database-from-the-admin-ui)). The application container stays read-only and non-root; the database lives in the writable data volume. Seed it from the current file, then switch modes and stop the updater profile:
+
+```sh
+docker compose run --rm --no-deps -v "${BOOKMARKSYNC_GEOIP_DIR:-./geoip}:/seed:ro" bookmarksync \
+  network import-geo --data-dir /var/lib/bookmarksync --file /seed/GeoLite2-Country.mmdb \
+  --target /var/lib/bookmarksync/geoip/GeoLite2-Country.mmdb
+export BOOKMARKSYNC_GEOIP_UPDATES=app
+export BOOKMARKSYNC_GEOIP_DB=/var/lib/bookmarksync/geoip/GeoLite2-Country.mmdb
+docker compose --profile geoip stop geoip-updater
+docker compose up -d --no-build
+```
+
+Put both variables in the deployment's `.env` so they survive. The container needs outbound HTTPS to `download.maxmind.com` and `*.r2.cloudflarestorage.com`. The MaxMind secret file is no longer used and can be removed.
+
 ## Host maintenance commands
 
 Run `bash scripts/docker/maintain.sh` from the checked-out deployment repository
