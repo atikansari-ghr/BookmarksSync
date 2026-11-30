@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../App'
 import { err, go, mockServer, sessionState, type Route } from './server'
 
@@ -166,6 +166,49 @@ describe('admin sign-in protection, audit and traffic', () => {
 
     await user.selectOptions(screen.getByLabelText('Traffic period'), 'Last 7 days')
     await waitFor(() => expect(api.find('GET', '/api/v1/admin/security/traffic').at(-1)?.query.get('hours')).toBe('168'))
+  })
+
+  it('exports the audit log after confirming the password', async () => {
+    go('/admin/activity')
+    const api = mockServer(routes())
+    let confirmed = false
+    api.set('GET /api/v1/admin/security/audit/export', () => confirmed
+      ? { status: 200, body: 'id,time_utc,event', headers: { 'Content-Type': 'text/csv', 'Content-Disposition': 'attachment; filename="bookmarksync-audit-20261130-0900.csv"' } }
+      : err(403, 'reauthentication_required', 'recent sign-in required'))
+    api.set('POST /api/v1/auth/reauthenticate', () => { confirmed = true; return { status: 200, body: adminSession() } })
+    const created = vi.fn(() => 'blob:export')
+    const revoked = vi.fn()
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: created, revokeObjectURL: revoked }))
+    const clicked: string[] = []
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { clicked.push(this.download) })
+    render(<App />)
+    const user = userEvent.setup()
+    const group = await screen.findByRole('group', { name: 'Export audit log' })
+    await user.selectOptions(within(group).getByLabelText('Export audit log period'), 'Last 90 days')
+    await user.click(within(group).getByRole('button', { name: 'Export audit log' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Confirm your password' })
+    await user.type(within(dialog).getByLabelText('Password'), 'pw')
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }))
+    expect(await within(group).findByText('The audit log export was downloaded.')).toBeInTheDocument()
+    const exports = api.find('GET', '/api/v1/admin/security/audit/export')
+    expect(exports).toHaveLength(2)
+    expect(exports[1].query.get('days')).toBe('90')
+    expect(clicked).toEqual(['bookmarksync-audit-20261130-0900.csv'])
+    expect(created).toHaveBeenCalledOnce()
+    expect(within(group).getByText(/contains visitors' IP addresses/)).toBeInTheDocument()
+    click.mockRestore()
+  })
+
+  it('offers a traffic export for the chosen period', async () => {
+    go('/admin/activity')
+    const api = mockServer(routes())
+    api.set('GET /api/v1/admin/security/traffic/export', err(503, 'audit_unavailable', 'the export could not be audited, so it was not started'))
+    render(<App />)
+    const user = userEvent.setup()
+    const group = await screen.findByRole('group', { name: 'Export traffic totals' })
+    await user.click(within(group).getByRole('button', { name: 'Export traffic totals' }))
+    expect(await within(group).findByRole('alert')).toHaveTextContent('could not be audited')
+    expect(api.find('GET', '/api/v1/admin/security/traffic/export')[0].query.get('hours')).toBe('168')
   })
 
   it('warns that zero audit retention keeps entries forever and saves retention', async () => {

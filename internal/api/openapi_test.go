@@ -320,7 +320,7 @@ func TestOpenAPIOperationsDocumentSuccessContracts(t *testing.T) {
 		"get /auth/presentation": {"200"}, "get /auth/presentation/assets/{id}": {"200"},
 		"get /admin/security/settings": {"200"}, "put /admin/security/settings": {"200"},
 		"get /admin/security/blocks": {"200"}, "post /admin/security/blocks": {"201"}, "delete /admin/security/blocks/{id}": {"200"},
-		"get /admin/security/audit": {"200"}, "get /admin/security/traffic": {"200"},
+		"get /admin/security/audit": {"200"}, "get /admin/security/traffic": {"200"}, "get /admin/security/audit/export": {"200"}, "get /admin/security/traffic/export": {"200"},
 		"get /me/alerts": {"200"}, "post /me/alerts/read": {"200"}, "get /me/alerts/preferences": {"200"}, "put /me/alerts/preferences": {"200"},
 		"delete /me/alerts/{id}": {"204"}, "get /admin/alerts": {"200"}, "put /admin/alerts": {"200"},
 		"post /auth/invitation/inspect": {"200"}, "post /auth/invitation/accept": {"200"},

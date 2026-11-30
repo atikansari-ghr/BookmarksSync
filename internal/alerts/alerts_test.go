@@ -530,7 +530,7 @@ func TestMessagesContainOnlyTemplatedText(t *testing.T) {
 			t.Fatalf("%s renders %q / %q", d.Type, title, msg)
 		}
 	}
-	for _, bad := range []alerts.Params{{IP: "evil.example"}, {Country: "de"}, {Country: "DEU"}, {Action: "drop"}, {Count: -1}, {IP: "2001:db8::/48"}} {
+	for _, bad := range []alerts.Params{{IP: "evil.example"}, {Country: "de"}, {Country: "DEU"}, {Action: "drop"}, {Count: -1}, {IP: "2001:db8::1/48"}, {IP: "198.51.100.7/24"}} {
 		if bad.Validate() == nil {
 			t.Fatalf("accepted %+v", bad)
 		}

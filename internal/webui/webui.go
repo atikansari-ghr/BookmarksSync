@@ -90,7 +90,7 @@ func (u *UI) Register(r server.Registrar) {
 var WorkspacePages = []string{
 	// My Bookmarks
 	"/dashboard", "/bookmarks", "/favorites", "/shared", "/tags", "/shortcuts", "/duplicates",
-	"/link-checks", "/trash", "/connections", "/account",
+	"/link-checks", "/trash", "/connections", "/account", "/alerts",
 	// Administration
 	"/admin", "/admin/users", "/admin/security", "/admin/activity", "/admin/notifications",
 	"/admin/backups", "/admin/updates", "/admin/settings",

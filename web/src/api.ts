@@ -96,6 +96,25 @@ export class Client {
     return res.text()
   }
 
+  /**
+   * Fetches a protected file (administrator CSV exports), prompting for the password
+   * once when the server asks for a recent sign-in, and returns it with the file name
+   * the server suggested.
+   */
+  async downloadFile(path: string, fallbackName: string): Promise<{ blob: Blob; name: string }> {
+    let res = await this.send('GET', path, undefined, undefined, '*/*')
+    if (res.status === 403 && this.onReauth) {
+      const err = await errorFrom(res.clone())
+      if (err.code === 'reauthentication_required') {
+        if (!(await this.onReauth())) throw new ApiError(0, CANCELLED, 'Cancelled.')
+        res = await this.send('GET', path, undefined, undefined, '*/*')
+      }
+    }
+    if (!res.ok) throw await errorFrom(res)
+    const match = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')
+    return { blob: await res.blob(), name: match?.[1] ?? fallbackName }
+  }
+
   private send(method: string, path: string, body?: unknown, rawType?: string, accept = 'application/json') {
     const headers: Record<string, string> = { Accept: accept }
     if (rawType) headers['Content-Type'] = rawType

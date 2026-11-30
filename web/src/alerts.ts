@@ -56,6 +56,10 @@ const typeLabels: Record<string, { label: string; hint: string }> = {
   admin_account_change: { label: 'Account administration', hint: 'Another administrator changed an account or its sign-in settings.' },
   backup_failure: { label: 'Backup failed', hint: 'A scheduled or manual backup run failed.' },
   backup_success: { label: 'Backup completed', hint: 'A scheduled or manual backup run completed.' },
+  access_policy_changed: { label: 'Access policy changed', hint: 'Another administrator confirmed a geographic or network access policy change, or an unconfirmed change was rolled back automatically.' },
+  access_rule_expired: { label: 'Temporary access rule ended', hint: 'A temporary country allowance or an expiring trusted or blocked network rule reached its end time.' },
+  geoip_update_failed: { label: 'GeoIP database update failed', hint: 'A scheduled or manual MaxMind database update or upload failed. The previous database stays in use.' },
+  analytics_failure: { label: 'Traffic analytics could not be saved', hint: 'Traffic counts could not be written to the database, so recent analytics may be missing.' },
 }
 
 export function typeLabel(type: string) {

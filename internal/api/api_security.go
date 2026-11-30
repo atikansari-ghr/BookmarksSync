@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"time"
@@ -119,10 +120,53 @@ func (a *API) serveSecurity(w http.ResponseWriter, r *http.Request) bool {
 			return true
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"summary": sum, "recorder": a.security.Stats()})
+	case p == securityPrefix+"audit/export" && r.Method == http.MethodGet:
+		days, err := queryInt(r, "days", 30)
+		if err != nil || days < 1 || days > 3650 {
+			server.WriteError(w, http.StatusBadRequest, "invalid_request", "days must be 1-3650")
+			return true
+		}
+		since := a.now().UTC().Add(-time.Duration(days) * 24 * time.Hour)
+		a.serveCSVExport(w, r, security.EventAuditExported, "bookmarksync-audit", func(out io.Writer) (int, error) {
+			return a.security.ExportAudit(r.Context(), out, since)
+		})
+	case p == securityPrefix+"traffic/export" && r.Method == http.MethodGet:
+		hours, err := queryInt(r, "hours", 24)
+		if err != nil || hours < 1 || hours > 24*90 {
+			server.WriteError(w, http.StatusBadRequest, "invalid_request", "hours must be 1-2160")
+			return true
+		}
+		to := a.now().UTC().Truncate(time.Hour).Add(time.Hour)
+		a.serveCSVExport(w, r, security.EventTrafficExported, "bookmarksync-traffic", func(out io.Writer) (int, error) {
+			return a.security.ExportTraffic(r.Context(), out, to.Add(-time.Duration(hours)*time.Hour), to)
+		})
 	default:
 		return false
 	}
 	return true
+}
+
+// serveCSVExport answers a protected administrator export: recent sign-in is enforced
+// by the route table, the export is audited before any data leaves, and the response
+// is an uncacheable attachment that browsers will not sniff or render.
+func (a *API) serveCSVExport(w http.ResponseWriter, r *http.Request, event, name string, write func(io.Writer) (int, error)) {
+	if err := a.security.Record(r.Context(), security.Event{Event: event, Outcome: security.OutcomeSuccess,
+		ActorID: principalFrom(r).user.ID, TargetType: "system", IP: security.ClientIP(r)}); err != nil {
+		a.log.Warn("export audit failed", "event", event, "error", err)
+		server.WriteError(w, http.StatusServiceUnavailable, "audit_unavailable", "the export could not be audited, so it was not started")
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "text/csv; charset=utf-8")
+	h.Set("Content-Disposition", `attachment; filename="`+name+"-"+a.now().UTC().Format("20060102-1504")+`.csv"`)
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	h.Set("Referrer-Policy", "no-referrer")
+	if _, err := write(w); err != nil {
+		// Headers are gone; the truncated body is all that can signal the failure.
+		a.log.Warn("export failed", "event", event, "error", err)
+	}
 }
 
 func securitySettingsJSON(st security.Settings) map[string]any {

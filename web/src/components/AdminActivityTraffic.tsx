@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { isCancelled, serverMessage } from '../api'
+import { isCancelled, serverMessage, type Client } from '../api'
 import { useApp } from '../context'
 import { accountName, saveSecuritySettings, type SecuritySettings } from './securityShared'
 
@@ -19,6 +19,22 @@ const eventLabels: Record<string, string> = {
   ip_block_created: 'Address blocked by an administrator',
   ip_unblocked: 'Address unblocked',
   security_settings_updated: 'Security settings changed',
+  network_policy_applied: 'Access policy change applied (waiting for confirmation)',
+  network_policy_undo_applied: 'Access policy undo applied (waiting for confirmation)',
+  network_policy_confirmed: 'Access policy change confirmed',
+  network_policy_canceled: 'Access policy change cancelled',
+  network_policy_rolled_back: 'Unconfirmed access policy change rolled back',
+  network_access_rule_expired: 'Temporary access rule ended',
+  geoip_update_requested: 'GeoIP update requested',
+  geoip_database_uploaded: 'GeoIP database uploaded',
+  geoip_database_upload_rejected: 'GeoIP database upload rejected',
+  geoip_settings_updated: 'GeoIP update settings changed',
+  geoip_license_key_replaced: 'MaxMind license key replaced',
+  geoip_license_key_cleared: 'MaxMind license key cleared',
+  geoip_update_succeeded: 'GeoIP database updated',
+  geoip_update_failed: 'GeoIP database update failed',
+  audit_exported: 'Audit log exported',
+  traffic_exported: 'Traffic totals exported',
 }
 const methodLabels: Record<string, string> = { password: 'password', reauth: 'password confirmation', second_factor: 'two-step code', app_credential: 'Floccus app password', passkey: 'passkey', oidc: 'single sign-on', unknown: 'other' }
 const categoryLabels: Record<string, string> = { sync: 'Floccus sync', api: 'Web app API', auth: 'Sign-in', admin: 'Administration', health: 'Health checks', ui: 'Web pages', other: 'Other' }
@@ -140,7 +156,67 @@ function AuditLog({ names, retentionDays }: { names: Record<number, string>; ret
       {next && !loading && <button type="button" className="btn outline" onClick={() => void more()}>Show older entries</button>}
       {retentionDays !== undefined && <span className="muted small">{retentionDays === 0 ? 'Entries are kept forever.' : `Entries are kept for ${retentionDays} days.`}</span>}
     </div>
+    <ExportControl
+      label="Export audit log"
+      what="audit log"
+      options={[{ label: 'Last 7 days', value: 7 }, { label: 'Last 30 days', value: 30 }, { label: 'Last 90 days', value: 90 }, { label: 'Last 365 days', value: 365 }]}
+      initial={30}
+      path={(v) => `/api/v1/admin/security/audit/export?days=${v}`}
+      fallbackName="bookmarksync-audit.csv"
+      note="CSV with event codes, account numbers, client addresses and countries, up to 50,000 entries. The file contains visitors' IP addresses: store it securely. Exports are recorded in this log."
+    />
   </div>
+}
+
+/**
+ * A protected CSV export: the server asks for the password when the last sign-in is
+ * not recent, records the export in the audit log and sends an uncacheable attachment.
+ */
+function ExportControl({ label, what, options, initial, path, fallbackName, note }: {
+  label: string; what: string; options: { label: string; value: number }[]; initial: number
+  path: (v: number) => string; fallbackName: string; note: string
+}) {
+  const { client } = useApp()
+  const [value, setValue] = useState(initial)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [done, setDone] = useState('')
+  async function run() {
+    setBusy(true); setError(''); setDone('')
+    try {
+      await saveDownload(client, path(value), fallbackName)
+      setDone(`The ${what} export was downloaded.`)
+    } catch (e) {
+      if (!isCancelled(e)) setError(serverMessage(e, `The ${what} could not be exported.`))
+    } finally { setBusy(false) }
+  }
+  return <div className="secexport" role="group" aria-label={label}>
+    <div className="secexport-row">
+      <label className="field"><span className="visually-hidden">{label} period</span>
+        <select aria-label={`${label} period`} value={value} onChange={(e) => setValue(Number(e.target.value))}>{options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+      </label>
+      <button type="button" className="btn outline" disabled={busy} onClick={() => void run()}>{busy ? 'Preparing…' : label}</button>
+    </div>
+    <p className="muted small">{note} You may be asked to confirm your password.</p>
+    {error && <p className="error" role="alert">{error}</p>}
+    {done && <p className="success" role="status">{done}</p>}
+  </div>
+}
+
+async function saveDownload(client: Client, path: string, fallbackName: string) {
+  const { blob, name } = await client.downloadFile(path, fallbackName)
+  const url = URL.createObjectURL(blob)
+  try {
+    const a = document.createElement('a')
+    a.href = url
+    a.download = name
+    a.rel = 'noopener'
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 0)
+  }
 }
 
 function Traffic({ enabled }: { enabled?: boolean }) {
@@ -194,6 +270,15 @@ function Traffic({ enabled }: { enabled?: boolean }) {
         <p className="muted small">{data.recorder.recordedRequests.toLocaleString()} requests counted since the server started, {data.recorder.droppedRequests.toLocaleString()} not counted because the buffer was full. {data.recorder.flushes.toLocaleString()} saves to disk, {data.recorder.flushErrors.toLocaleString()} failed; the last took {data.recorder.lastFlushMillis.toFixed(1)} ms. {data.recorder.trackedAddresses.toLocaleString()} addresses with recent failed sign-ins are being tracked. {data.recorder.failureAuditDropped ? `${data.recorder.failureAuditDropped.toLocaleString()} failed sign-in audit entries were skipped during bursts (blocks are still recorded).` : ''}</p>
       </details>}
     </>}
+    <ExportControl
+      label="Export traffic totals"
+      what="traffic totals"
+      options={ranges.map((r) => ({ label: r.label, value: r.hours }))}
+      initial={168}
+      path={(v) => `/api/v1/admin/security/traffic/export?hours=${v}`}
+      fallbackName="bookmarksync-traffic.csv"
+      note="CSV of hourly request counts by kind, result, country and access decision. It has no paths, search terms or account details. Exports are recorded in the audit log."
+    />
   </div>
 }
 

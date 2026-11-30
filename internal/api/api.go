@@ -433,6 +433,8 @@ var routePolicies = []RouteInfo{
 	{Method: "DELETE", Path: "/api/v1/admin/security/blocks/{id}", Admin: true, Recent: true},
 	{Method: "GET", Path: "/api/v1/admin/security/audit", Admin: true},
 	{Method: "GET", Path: "/api/v1/admin/security/traffic", Admin: true},
+	{Method: "GET", Path: "/api/v1/admin/security/audit/export", Admin: true, Recent: true},
+	{Method: "GET", Path: "/api/v1/admin/security/traffic/export", Admin: true, Recent: true},
 	{Method: "GET", Path: "/api/v1/admin/alerts", Admin: true},
 	{Method: "PUT", Path: "/api/v1/admin/alerts", Admin: true, Recent: true},
 	{Method: "GET", Path: "/api/v1/auth/presentation", Public: true},

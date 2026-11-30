@@ -119,6 +119,9 @@ func (s *Service) Run(ctx context.Context) {
 		case <-flush.C:
 			if err := s.FlushTraffic(ctx); err != nil && ctx.Err() == nil {
 				s.log.Warn("security: traffic flush failed", "error", err.Error())
+				if s.opts.OnTrafficFailure != nil {
+					s.opts.OnTrafficFailure(err)
+				}
 			}
 		case <-purge.C:
 			s.purge(ctx)

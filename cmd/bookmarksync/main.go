@@ -274,7 +274,8 @@ func serve(ctx context.Context, args []string, stderr io.Writer, getenv func(str
 	networkGate.LoadAccessPolicy = policyStore.Effective
 	// Abuse protection, security audit and traffic aggregates. Blocks apply to every
 	// route, including management networks; CLI "network unblock" is the recovery path.
-	protection, err := security.New(ctx, db.SQL(), security.Options{Logger: log, Lookup: countryLookup, TrustedProxies: cfg.TrustedProxies})
+	protection, err := security.New(ctx, db.SQL(), security.Options{Logger: log, Lookup: countryLookup, TrustedProxies: cfg.TrustedProxies,
+		OnTrafficFailure: func(error) { alertService.Queue(alerts.Event{Type: alerts.TypeAnalyticsFailure, DedupeKey: "traffic"}) }})
 	if err != nil {
 		_ = ln.Close()
 		return err
@@ -294,6 +295,22 @@ func serve(ctx context.Context, args []string, stderr io.Writer, getenv func(str
 		})
 	}()
 	defer func() { stopProtection(); <-policyExpiryDone }()
+	// Temporary country allowances and expiring IP/CIDR rules: audit and announce each
+	// end once. The gate stops applying them at their end time on its own.
+	ruleExpiryDone := make(chan struct{})
+	go func() {
+		defer close(ruleExpiryDone)
+		policyStore.RunExpiryChecks(protectionCtx, time.Minute, func(e network.Expiry) error {
+			if err := alertService.Emit(protectionCtx, alerts.ExpiryEvent(e.Kind, e.Country, e.CIDR, e.At)); err != nil && !errors.Is(err, alerts.ErrInvalid) {
+				return err // retried on the next check
+			}
+			if err := protection.Record(protectionCtx, security.Event{Event: "network_access_rule_expired", Outcome: security.OutcomeSuccess, TargetType: "system"}); err != nil {
+				log.Warn("access rule expiry audit failed", "error", err.Error())
+			}
+			return nil
+		}, func(err error) { log.Warn("access rule expiry check failed", "error", err.Error()) })
+	}()
+	defer func() { stopProtection(); <-ruleExpiryDone }()
 	bm := bookmarks.New(db.SQL())
 	adapter := floccus.New(ids, bm, log)
 	adapter.SetFailureRecorder(protection)

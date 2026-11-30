@@ -13,6 +13,14 @@ import (
 // EventTemporaryLogin is the audit event for a temporary-password sign-in.
 const EventTemporaryLogin = security.EventTemporaryLogin
 
+// Audit events recorded by the access-policy API, its expiry loop and the GeoIP
+// updater that raise alerts.
+const (
+	EventPolicyConfirmed  = "network_policy_confirmed"
+	EventPolicyRolledBack = "network_policy_rolled_back"
+	EventGeoIPFailed      = "geoip_update_failed"
+)
+
 const (
 	auditBatch    = 200
 	deliveryBatch = 20
@@ -157,6 +165,16 @@ func (s *Service) handleAudit(ctx context.Context, r auditRow) (bool, error) {
 		return true, s.emitLogged(ctx, Event{Type: TypeTemporaryAccessLogin, Params: Params{Account: r.target}, DedupeKey: "user:" + itoa(r.target)})
 	case security.EventLoginSucceeded:
 		return true, s.loginLocation(ctx, r, country)
+	case EventPolicyConfirmed:
+		return true, s.emitLogged(ctx, Event{Type: TypeAccessPolicyChanged, ActorID: r.actor, Params: Params{Action: "confirmed"}, DedupeKey: "audit:" + itoa(r.id)})
+	case EventPolicyRolledBack:
+		return true, s.emitLogged(ctx, Event{Type: TypeAccessPolicyChanged, Params: Params{Action: "rolled_back"}, DedupeKey: "audit:" + itoa(r.id)})
+	case EventGeoIPFailed:
+		trigger := "scheduled"
+		if r.actor > 0 {
+			trigger = "manual"
+		}
+		return true, s.emitLogged(ctx, Event{Type: TypeGeoIPUpdateFailed, Params: Params{Trigger: trigger}, DedupeKey: "geoip"})
 	}
 	return false, nil
 }
