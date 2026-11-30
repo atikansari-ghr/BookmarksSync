@@ -6,10 +6,13 @@ import { AdminBackups } from '../components/AdminBackups'
 import { AdminNetworkPolicy } from '../components/AdminNetworkPolicy'
 import { AdminGeoDatabase } from '../components/AdminGeoDatabase'
 import { AdminNotifications } from '../components/AdminNotifications'
+import { AdminAlerts } from '../components/AdminAlerts'
 import { AdminSiteIcons } from '../components/AdminSiteIcons'
 import { AdminUpdates } from '../components/AdminUpdates'
 import { AdminUsers } from '../components/AdminUsers'
 import { useApp } from '../context'
+import { AdminSecurityProtection } from '../components/AdminSecurityProtection'
+import { AdminActivityTraffic } from '../components/AdminActivityTraffic'
 
 type Health = { cpuPercent: number | null; memory: { totalBytes: number; usedBytes: number; percent: number } | null; disk: { totalBytes: number; usedBytes: number; percent: number } | null; uptimeSeconds: number | null; unavailable: string[]; dbReady: boolean; syncErrors: number }
 type Activity = { id: number; action: string; targetType: string; targetId: number | null; createdAt: string }
@@ -39,6 +42,7 @@ function Admin() {
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [accountNames, setAccountNames] = useState<Record<number, string>>({})
 
   useEffect(() => {
     let live = true
@@ -55,6 +59,23 @@ function Admin() {
     }).catch((e: unknown) => {
       if (live) setError(e instanceof ApiError ? e.message : 'Administration data could not be loaded.')
     }).finally(() => { if (live) setBusy(false) })
+    return () => { live = false }
+  }, [client])
+
+  // Account names label the sign-in protection and audit cards. Loaded on their own so a
+  // failure here only leaves raw account ids in those cards instead of breaking the page.
+  useEffect(() => {
+    let live = true
+    async function loadNames() {
+      const names: Record<number, string> = {}
+      for (let page = 0; page < 1000; page++) {
+        const result = await client.request<{ users: { id: number; username: string }[]; hasMore: boolean }>('GET', `/api/v1/admin/users?page=${page}&limit=200`)
+        for (const u of result.users ?? []) names[u.id] = u.username
+        if (!result.hasMore) break
+      }
+      return names
+    }
+    void loadNames().then((names) => { if (live) setAccountNames(names) }).catch(() => {})
     return () => { live = false }
   }, [client])
 
@@ -109,13 +130,16 @@ function Admin() {
         {!!health?.unavailable.length && <p className="muted small">Unavailable metrics: {health.unavailable.join(', ')}.</p>}
       </section>
 
+      <AdminNetworkPolicy />
+      <AdminGeoDatabase />
+      <AdminSecurityProtection accountNames={accountNames} />
+      <AdminActivityTraffic accountNames={accountNames} />
+
       <AdminUpdates />
       <AdminBackups />
       <AdminNotifications />
+      <AdminAlerts />
       <AdminSiteIcons />
-
-      <AdminNetworkPolicy />
-      <AdminGeoDatabase />
 
       <AdminUsers />
 

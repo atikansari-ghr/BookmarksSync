@@ -3,12 +3,13 @@ import { ApiError, type SessionState } from '../api'
 import { useApp } from '../context'
 import { Footer } from './common'
 import { BookmarkLogo } from './icons'
+import { AlertBell } from './AlertBell'
 
 /**
  * The signed-in workspace frame: session bootstrap (a signed-out visitor is sent to
  * sign-in before any data request is made), workspace navigation, and the footer.
  */
-export function Workspace({ current, title, subtitle, children }: { current: 'dashboard' | 'bookmarks' | 'tags' | 'shortcuts' | 'duplicates' | 'admin'; title: string; subtitle: string; children: ReactNode }) {
+export function Workspace({ current, title, subtitle, children }: { current: 'dashboard' | 'bookmarks' | 'tags' | 'shortcuts' | 'duplicates' | 'alerts' | 'admin'; title: string; subtitle: string; children: ReactNode }) {
   const { client, navigate, session, setSession } = useApp()
   const [ready, setReady] = useState(session !== null)
   const [failed, setFailed] = useState(false)
@@ -86,6 +87,7 @@ export function Workspace({ current, title, subtitle, children }: { current: 'da
           {link('/tags', 'tags', 'Tags')}
           {link('/shortcuts', 'shortcuts', 'Shortcuts')}
           {link('/duplicates', 'duplicates', 'Duplicates')}
+          {link('/alerts', 'alerts', 'Alerts')}
           {link('/auth/security', null, 'Account security')}
           {session.user.isAdmin && link('/admin', 'admin', 'Administration')}
         </nav>
@@ -96,8 +98,11 @@ export function Workspace({ current, title, subtitle, children }: { current: 'da
       </aside>
       <div className="ws-body">
         <header className="ws-head">
-          <h1>{title}</h1>
-          <p className="muted">{subtitle}</p>
+          <div className="ws-head-text">
+            <h1>{title}</h1>
+            <p className="muted">{subtitle}</p>
+          </div>
+          <AlertBell />
         </header>
         <main id="ws-content" className="ws-main" tabIndex={-1}>{children}</main>
         <Footer />
