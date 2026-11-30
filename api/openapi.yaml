@@ -810,6 +810,63 @@ components:
         confirmBy: {type: string, format: date-time}
         resolvedAt: {type: string, format: date-time}
         resolvedBy: {type: integer, format: int64}
+    GeoIPRun:
+      type: object
+      required: [id, trigger, state, queuedAt]
+      properties:
+        id: {type: integer, format: int64}
+        trigger: {type: string, enum: [manual, scheduled, upload]}
+        state: {type: string, enum: [queued, running, succeeded, unchanged, failed]}
+        errorCode: {type: string}
+        edition: {type: string}
+        buildTime: {type: string, format: date-time}
+        actorId: {type: integer, format: int64}
+        queuedAt: {type: string, format: date-time}
+        startedAt: {type: string, format: date-time}
+        finishedAt: {type: string, format: date-time}
+    GeoIPSettings:
+      type: object
+      required: [accountId, licenseKeySaved, edition, scheduleEnabled, weekday, time, timeZone]
+      properties:
+        accountId: {type: string}
+        licenseKeySaved: {type: boolean}
+        edition: {type: string, enum: [GeoLite2-Country, GeoIP2-Country]}
+        scheduleEnabled: {type: boolean}
+        weekday: {type: integer, minimum: 0, maximum: 6, description: 0 is Sunday.}
+        time: {type: string, pattern: '^[0-2][0-9]:[0-5][0-9]$'}
+        timeZone: {type: string}
+        updatedAt: {type: string, format: date-time}
+    GeoIPSettingsUpdate:
+      type: object
+      additionalProperties: false
+      description: Only fields that are present change. licenseKey empty or absent keeps the saved key; clearLicenseKey removes it.
+      properties:
+        accountId: {type: string, pattern: '^[0-9]{0,12}$'}
+        licenseKey: {type: string, writeOnly: true}
+        clearLicenseKey: {type: boolean}
+        edition: {type: string, enum: [GeoLite2-Country, GeoIP2-Country]}
+        scheduleEnabled: {type: boolean}
+        weekday: {type: integer, minimum: 0, maximum: 6}
+        time: {type: string, pattern: '^[0-2][0-9]:[0-5][0-9]$'}
+        timeZone: {type: string}
+    GeoIPState:
+      type: object
+      required: [mode, writable, canStoreKey, settings, database, runs]
+      properties:
+        mode: {type: string, enum: [app, host]}
+        writable: {type: boolean}
+        canStoreKey: {type: boolean}
+        settings: {$ref: '#/components/schemas/GeoIPSettings'}
+        editions: {type: array, items: {type: string}}
+        database: {type: object, properties: {available: {type: boolean}, buildTime: {type: string, format: date-time, nullable: true}, edition: {type: string}}}
+        active: {allOf: [{$ref: '#/components/schemas/GeoIPRun'}], nullable: true}
+        lastSuccess: {allOf: [{$ref: '#/components/schemas/GeoIPRun'}], nullable: true}
+        lastSuccessLocal: {type: string}
+        runs: {type: array, items: {$ref: '#/components/schemas/GeoIPRun'}}
+        nextScheduled: {type: string, format: date-time, nullable: true}
+        nextScheduledLocal: {type: string}
+        errorMessages: {type: object, additionalProperties: {type: string}}
+        maxUploadBytes: {type: integer}
     AccessPolicyState:
       type: object
       required: [version, confirmed, policy, pending, database, hostSettings, connection, confirmWindowSeconds, serverTime]
@@ -1721,6 +1778,14 @@ paths:
     post: {operationId: adminCancelNetworkPolicy, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, parameters: [{name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}], responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/AccessPolicyState'}}}, description: Pending change discarded; the confirmed policy applies again.}, default: {$ref: '#/components/responses/Error'}}, summary: Cancel Access Policy Change}
   /admin/network-policy/revisions:
     get: {operationId: adminListNetworkPolicyRevisions, security: [{sessionCookie: []}], x-admin-required: true, parameters: [{name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 200}}], responses: {"200": {content: {application/json: {schema: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/AccessPolicyRevision'}}}}}}, description: Policy revisions, newest first.}, default: {$ref: '#/components/responses/Error'}}, summary: List Access Policy Revisions}
+  /admin/geoip:
+    get: {operationId: adminGetGeoIP, security: [{sessionCookie: []}], x-admin-required: true, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/GeoIPState'}}}, description: Country database status, management mode (app or host), MaxMind settings without the license key, active and recent update runs and the next scheduled run.}, default: {$ref: '#/components/responses/Error'}}, summary: Get Country Database Status}
+  /admin/geoip/settings:
+    put: {operationId: adminUpdateGeoIPSettings, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/GeoIPSettingsUpdate'}}}, required: true}, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/GeoIPState'}}}, description: Settings saved and audited. The license key is encrypted and never returned. 409 host_managed when the host owns the database.}, default: {$ref: '#/components/responses/Error'}}, summary: Update MaxMind Settings}
+  /admin/geoip/update:
+    post: {operationId: adminRequestGeoIPUpdate, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, responses: {"202": {content: {application/json: {schema: {$ref: '#/components/schemas/GeoIPState'}}}, description: Download queued. 409 busy, credentials_missing or host_managed.}, default: {$ref: '#/components/responses/Error'}}, summary: Update Country Database Now}
+  /admin/geoip/upload:
+    post: {operationId: adminUploadGeoIPDatabase, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, requestBody: {content: {application/octet-stream: {schema: {type: string, format: binary, maxLength: 67108864}}}, required: true}, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/GeoIPState'}}}, description: MMDB validated (format, Country edition, build time, size) and installed atomically. 422 invalid_database, 413 too_large; the previous database stays in use on any failure.}, default: {$ref: '#/components/responses/Error'}}, summary: Upload Country Database}
   /admin/settings/assets:
     post: {operationId: adminUploadBrandingAsset, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, requestBody: {content: {multipart/form-data: {schema: {type: object, required: [kind, asset], properties: {kind: {type: string, enum: [logo, background]}, asset: {type: string, format: binary}}}}}, required: true}, responses: {"201": {content: {application/json: {schema: {$ref: '#/components/schemas/BrandingAssetUpload'}}}, description: Image stored as a private, randomly named file.}, default: {$ref: '#/components/responses/Error'}}, summary: Upload Login Branding Asset}
   /admin/users/{id}/settings:

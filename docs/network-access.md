@@ -67,7 +67,39 @@ bookmarksync network reset-geo --data-dir /var/lib/bookmarksync
 
 `policy` prints the confirmed revision and any pending one. `reset-geo` cancels a pending change and confirms the default policy at once: filtering on, allow `IN,SA`, unknown denied, no IP rules or allowances (the display time zone is kept). It records a local system settings activity event and takes effect on the next request while the server is running. With Docker: `docker compose exec -T bookmarksync network reset-geo`.
 
-MaxMind account and license key entry, uploads and scheduled updates from the admin UI are not implemented yet; use the setup script or Docker updater profile described above.
+## Managing the database from the admin UI
+
+**Administration → Security & Access → Country database** shows the loaded edition and build date, who manages the file, the last successful update, the next scheduled run and the recent update history (queued, running, succeeded, already current, failed). Who owns the database is decided by `BOOKMARKSYNC_GEOIP_UPDATES`:
+
+| Value | Database file | Credentials and schedule | Admin UI |
+| --- | --- | --- | --- |
+| `host` (default when `BOOKMARKSYNC_GEOIP_DB` is set) | `BOOKMARKSYNC_GEOIP_DB`, written by the Debian timer or Docker updater profile | `/etc/bookmarksync/GeoIP.conf` or the Docker secret, outside BookmarksSync | Status only |
+| `app` (default when `BOOKMARKSYNC_GEOIP_DB` is unset) | `BOOKMARKSYNC_GEOIP_DB` if set, otherwise `geoip/GeoLite2-Country.mmdb` in the data directory; the server must be able to write to its directory | Entered in the admin UI | Account ID and license key, upload, **Update now**, weekly schedule |
+
+Existing installations keep `host` mode, so nothing changes on upgrade and the host updater and the server never both run a schedule. The two sources are never merged: in `host` mode the UI cannot see or change the host's credentials, and in `app` mode the host updater should be switched off.
+
+In `app` mode:
+
+- **Account ID and license key.** The key is encrypted with AES-256-GCM under the instance key (`instance.key` in the data directory) before it is stored in SQLite, and it is never shown again or returned by the API. Leaving the key field blank keeps the saved key; **Remove saved key** clears it. Saving requires recent sign-in and is written to the security audit log without the key. Requires `BOOKMARKSYNC_PUBLIC_URL` (the instance key exists only with browser sign-in).
+- **Edition.** GeoLite2-Country (free) or GeoIP2-Country (paid). Uploading a file of the other edition switches future downloads to it.
+- **Update now** queues one download. Before downloading, the server asks MaxMind for the current build date with a HEAD request (which does not count against the GeoLite limit of 30 downloads a day) and skips the download when that build is already installed. Otherwise it fetches the `tar.gz` archive and its SHA-256 file from `download.maxmind.com` with HTTP Basic authentication, follows at most three HTTPS redirects to MaxMind's R2 storage host (`*.r2.cloudflarestorage.com`) without forwarding the key, and limits the archive and database to 64 MiB and the run to five minutes. The server needs outbound HTTPS to those two hosts.
+- **Upload** accepts an `.mmdb` file up to 64 MiB, for example on a host without outbound access.
+- **Weekly schedule.** Default Wednesday 03:00 `Asia/Riyadh`; day, time and time zone are configurable and the schedule can be turned off. A schedule does nothing until credentials are saved. A run missed while the server was down waits for the next week (use **Update now**).
+
+Every new file, downloaded or uploaded, is staged next to the live database, validated (MaxMind DB format, Country edition, build time not in the future, size) and published with an atomic rename. The running server switches to it immediately. Any failure leaves the previous database in use and records only a fixed reason code. Only one download or upload runs at a time; a run interrupted by a restart is marked failed.
+
+**Backups and recovery.** Full backups contain the SQLite database (with the encrypted key) and `instance.key`, so a restored server can decrypt the key. The MMDB file itself is not backed up: after restoring on a fresh host, press **Update now** or upload a file. Keep `instance.key` with the backup; it is unrelated to the separately exported backup destination recovery keys. If the instance key is lost, enter the license key again.
+
+**Switching an existing installation to `app` mode.** Seed the server-managed path from your current file first so the gate never runs without a database, then change the environment, restart and disable the host updater:
+
+```sh
+sudo -u bookmarksync bookmarksync network import-geo --data-dir /var/lib/bookmarksync --file /var/lib/bookmarksync-geoip/GeoLite2-Country.mmdb
+# in the service environment: remove BOOKMARKSYNC_GEOIP_DB and set BOOKMARKSYNC_GEOIP_UPDATES=app
+sudo systemctl restart bookmarksync
+sudo systemctl disable --now bookmarksync-geoip-update.timer
+```
+
+Then enter the MaxMind account ID and license key in the admin UI and press **Update now**. `/etc/bookmarksync/GeoIP.conf` can be deleted afterwards. For Docker see [Docker operations](docker-operations.md#server-managed-country-database).
 
 Example service environment:
 
@@ -75,6 +107,8 @@ Example service environment:
 BOOKMARKSYNC_GEOIP_DB=/var/lib/bookmarksync-geoip/GeoLite2-Country.mmdb
 BOOKMARKSYNC_TRUSTED_PROXIES=127.0.0.1/32,192.168.10.20/32
 BOOKMARKSYNC_MANAGEMENT_CIDRS=192.168.10.0/24
+# host (default with BOOKMARKSYNC_GEOIP_DB) or app; see "Managing the database from the admin UI"
+BOOKMARKSYNC_GEOIP_UPDATES=host
 ```
 
 Debian/LXC provisioning and scheduled updates are automated by the setup script. Final live MaxMind and public proxy/country acceptance require operator credentials and a public route.
