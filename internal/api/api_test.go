@@ -68,6 +68,7 @@ type tenv struct {
 	h                http.Handler
 	logs             *bytes.Buffer
 	assetDir         string
+	photoDir         string
 	sec              *security.Service
 	alerts           *alerts.Service
 	alice, bob, root identity.User
@@ -116,7 +117,8 @@ func newTEnvWithOptions(t *testing.T, updateCatalog func(context.Context, string
 		t.Fatal(err)
 	}
 	assetDir := filepath.Join(t.TempDir(), "branding")
-	opts := api.Options{Auth: authH, Identity: ids, Bookmarks: bm, LinkChecks: lc, Backups: backupTestAdapter{manager: backupManager}, Notifications: notificationService, NotificationUsers: notifications.NewUserService(db.SQL(), notificationService, clock.Now), UpdateCatalog: updateCatalog, UpdateApply: updateApply, Now: clock.Now, Logger: log, Health: health.New(t.TempDir()), Readiness: db, AssetDir: assetDir, Security: sec, Alerts: alertSvc,
+	photoDir := filepath.Join(t.TempDir(), "profile-photos")
+	opts := api.Options{Auth: authH, Identity: ids, Bookmarks: bm, LinkChecks: lc, Backups: backupTestAdapter{manager: backupManager}, Notifications: notificationService, NotificationUsers: notifications.NewUserService(db.SQL(), notificationService, clock.Now), UpdateCatalog: updateCatalog, UpdateApply: updateApply, Now: clock.Now, Logger: log, Health: health.New(t.TempDir()), Readiness: db, AssetDir: assetDir, ProfilePhotoDir: photoDir, Security: sec, Alerts: alertSvc,
 		System: api.SystemInfo{Version: "test", Commit: "dddddddddddddddddddddddddddddddddddddddd", PublicOrigin: origin, PasskeysEnabled: false, OIDCProviders: []string{}}}
 	for _, change := range modify {
 		change(&opts)
@@ -128,7 +130,7 @@ func newTEnvWithOptions(t *testing.T, updateCatalog func(context.Context, string
 	h := server.NewHandler(server.Options{Version: version.Info{Version: "test"}, Ready: db, Logger: log, BodyLimit: api.BodyLimit,
 		Protect: sec.Enforce, Observe: sec.Observe,
 		Register: func(r server.Registrar) { authH.Register(r); a.Register(r) }})
-	e := &tenv{t: t, db: db, ids: ids, bm: bm, lc: lc, backupManager: backupManager, notifications: notificationService, backupDataDir: backupDataDir, clock: clock, api: a, h: h, logs: logs, assetDir: assetDir, sec: sec, alerts: alertSvc}
+	e := &tenv{t: t, db: db, ids: ids, bm: bm, lc: lc, backupManager: backupManager, notifications: notificationService, backupDataDir: backupDataDir, clock: clock, api: a, h: h, logs: logs, assetDir: assetDir, photoDir: photoDir, sec: sec, alerts: alertSvc}
 	ctx := context.Background()
 	for _, u := range []struct {
 		name  string

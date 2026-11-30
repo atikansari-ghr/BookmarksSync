@@ -3,6 +3,8 @@ import { ApiError, isCancelled, serverMessage, type AdminUser, type Invitation }
 import { useApp } from '../context'
 import { Busy, CopyButton, Reveal, formatTime } from './common'
 import { Dialog } from './Dialog'
+import { Avatar } from './Avatar'
+import { PhotoCropper, PHOTO_TYPES, photoFileProblem, renderCrop, type Crop } from './PhotoCropper'
 
 const PAGE_SIZE = 25
 type Page = { users: AdminUser[]; page: number; limit: number; hasMore: boolean }
@@ -83,7 +85,7 @@ export function AdminUsers() {
           {users.map((user) => (
             <li key={user.id} className="admin-user">
               <div className="admin-user-account">
-                <span className="admin-avatar" aria-hidden="true">{initials(user)}</span>
+                <Avatar className="admin-avatar" user={user} />
                 <div className="admin-user-name">
                   <strong className="wrap-anywhere">{user.username}</strong>
                   {user.fullName && <span className="muted small wrap-anywhere">{user.fullName}</span>}
@@ -238,7 +240,7 @@ function AddUserDialog({ onChanged, onClose }: { onChanged: () => void; onClose:
   )
 }
 
-type Step = 'menu' | 'profile' | 'rename-confirm' | 'renamed' | 'temp-confirm' | 'temp-reveal' | 'resend' | 'cancel-confirm' | 'suspend-confirm' | 'demote-confirm'
+type Step = 'menu' | 'photo' | 'photo-remove-confirm' | 'profile' | 'rename-confirm' | 'renamed' | 'temp-confirm' | 'temp-reveal' | 'resend' | 'cancel-confirm' | 'suspend-confirm' | 'demote-confirm'
 
 function ManageUserDialog({ user, self, onChanged, onClose }: { user: AdminUser; self: boolean; onChanged: () => void; onClose: () => void }) {
   const { client } = useApp()
@@ -255,6 +257,10 @@ function ManageUserDialog({ user, self, onChanged, onClose }: { user: AdminUser;
   const nameChanged = username.trim() !== user.username
 
   function go(next: Step) { setError(''); setNotice(''); setStep(next) }
+
+  async function removePhoto() {
+    if (await run(() => client.request('DELETE', `/api/v1/admin/users/${user.id}/photo`), 'The photo could not be removed.')) { go('menu'); setNotice('Photo removed.') }
+  }
 
   /** Runs one mutation and refreshes the list; returns null after showing the error. */
   async function run<T>(fn: () => Promise<T>, fallback: string, explain?: (e: ApiError) => string | null): Promise<{ value: T } | null> {
@@ -318,6 +324,15 @@ function ManageUserDialog({ user, self, onChanged, onClose }: { user: AdminUser;
   const back = <button type="button" className="btn ghost" onClick={() => go('menu')}>Back</button>
   let body: ReactNode
   switch (step) {
+    case 'photo':
+      body = <PhotoStep user={user} onCancel={() => go('menu')} onSaved={() => { onChanged(); go('menu'); setNotice('Photo saved.') }} />
+      break
+    case 'photo-remove-confirm':
+      body = <>
+        <p>Remove the profile photo for {user.username}? Their initials are shown instead.</p>
+        <div className="actions">{back}<button type="button" className="btn danger" disabled={busy} onClick={() => void removePhoto()}>Remove photo</button></div>
+      </>
+      break
     case 'profile':
       body = (
         <form className="stack compact" onSubmit={(e) => { e.preventDefault(); void saveProfile(false) }} noValidate>
@@ -381,6 +396,13 @@ function ManageUserDialog({ user, self, onChanged, onClose }: { user: AdminUser;
       break
     default:
       body = <>
+        <div className="admin-manage-photo">
+          <Avatar className="admin-avatar large" user={user} />
+          <div className="row wrap">
+            <button type="button" className="btn outline small" onClick={() => go('photo')}>{user.photoUrl ? 'Change photo' : 'Add photo'}</button>
+            {user.photoUrl && <button type="button" className="btn ghost small" onClick={() => go('photo-remove-confirm')}>Remove photo</button>}
+          </div>
+        </div>
         <dl className="details small">
           <dt>Full name</dt><dd>{user.fullName || '—'}</dd>
           <dt>Role</dt><dd>{user.isAdmin ? 'Administrator' : 'User'}</dd>
@@ -413,11 +435,66 @@ function ManageUserDialog({ user, self, onChanged, onClose }: { user: AdminUser;
   )
 }
 
-function initials(user: AdminUser) {
-  const source = user.fullName.trim() || user.username
-  const parts = source.split(/\s+/).filter(Boolean)
-  return ((parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : source.slice(0, 2)) || '?').toUpperCase()
+/** Choose an image, position it in the round crop, and upload only the cropped square. */
+function PhotoStep({ user, onCancel, onSaved }: { user: AdminUser; onCancel: () => void; onSaved: () => void }) {
+  const { client } = useApp()
+  const input = useRef<HTMLInputElement>(null)
+  const hint = useId()
+  const [src, setSrc] = useState<string | null>(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const current = useRef<{ image: HTMLImageElement | null; crop: Crop | null }>({ image: null, crop: null })
+  const [ready, setReady] = useState(false)
+
+  useEffect(() => () => { if (src) URL.revokeObjectURL(src) }, [src])
+  useEffect(() => { input.current?.focus() }, [])
+
+  const changed = useCallback((image: HTMLImageElement | null, crop: Crop | null) => {
+    current.current = { image, crop }
+    setReady(Boolean(image && crop))
+  }, [])
+
+  function choose(file: File | undefined) {
+    setError('')
+    if (!file) return
+    const problem = photoFileProblem(file)
+    if (problem) { setError(problem); return }
+    setReady(false)
+    setSrc(URL.createObjectURL(file))
+  }
+
+  async function save() {
+    const { image, crop } = current.current
+    if (!image || !crop) return
+    setBusy(true); setError('')
+    try {
+      const blob = await renderCrop(image, crop)
+      const form = new FormData()
+      form.append('photo', blob, 'photo.png')
+      await client.uploadForm<AdminUser>(`/api/v1/admin/users/${user.id}/photo`, form, 'PUT')
+      onSaved()
+    } catch (e) {
+      if (!isCancelled(e)) setError(e instanceof ApiError ? serverMessage(e, 'The photo could not be saved.') : 'The photo could not be prepared in this browser. Try another image.')
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <div className="stack compact">
+      <div className="field">
+        <label htmlFor={`${hint}-file`}>{src ? 'Choose a different image' : 'Choose an image'}</label>
+        <input ref={input} id={`${hint}-file`} type="file" accept={PHOTO_TYPES.join(',')} aria-describedby={hint} onChange={(e) => { choose(e.target.files?.[0]); e.target.value = '' }} />
+        <small id={hint} className="muted">PNG, JPEG or WebP. Only the part inside the circle is saved, at up to 512 × 512 pixels, with location and camera data removed.</small>
+      </div>
+      {src && <PhotoCropper key={src} src={src} label={`Photo for ${user.username}`} onChange={changed} onError={(m) => { setError(m); setSrc(null) }} />}
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="actions">
+        <button type="button" className="btn ghost" onClick={onCancel}>Back</button>
+        <button type="button" className="btn primary" disabled={!ready || busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Save photo'}</button>
+      </div>
+    </div>
+  )
 }
+
 function expired(iso: string) { return new Date(iso).getTime() < Date.now() }
 function formatDate(iso: string) { const d = new Date(iso); return Number.isNaN(d.getTime()) ? 'unknown' : d.toLocaleDateString() }
 function plural(n: number, word: string) { return `${n} ${word}${n === 1 ? '' : 's'}` }

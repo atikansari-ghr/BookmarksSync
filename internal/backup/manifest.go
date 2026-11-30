@@ -25,7 +25,7 @@ const (
 	maxManifest         = 64 << 10
 	maxRuntime          = 64 << 10
 	maxCentralDirectory = 32 << 20
-	maxFiles            = 256
+	maxFiles            = 4096 // database, runtime, key, branding and one photo per account
 	maxDatabaseSize     = int64(8 << 30)
 	maxBrandingSize     = int64(2 << 20)
 	maxTotalSize        = int64(16 << 30)
@@ -33,6 +33,9 @@ const (
 )
 
 var brandingName = regexp.MustCompile(`^branding/[a-f0-9]{32}\.(png|jpg|webp)$`)
+
+// profilePhotoName matches a stored, re-encoded profile photo.
+var profilePhotoName = regexp.MustCompile(`^profile-photos/[a-f0-9]{32}\.(png|jpg)$`)
 
 type Entry struct {
 	Name   string `json:"name"`
@@ -99,7 +102,7 @@ func entrySizeLimit(name string) (int64, bool) {
 		return maxRuntime, true
 	case name == keyName:
 		return identity.InstanceKeySize, true
-	case brandingName.MatchString(name):
+	case brandingName.MatchString(name), profilePhotoName.MatchString(name):
 		return maxBrandingSize, true
 	default:
 		return 0, false
@@ -107,7 +110,7 @@ func entrySizeLimit(name string) (int64, bool) {
 }
 
 func allowedName(name string) bool {
-	return name == databaseName || name == runtimeName || name == keyName || brandingName.MatchString(name)
+	return name == databaseName || name == runtimeName || name == keyName || brandingName.MatchString(name) || profilePhotoName.MatchString(name)
 }
 
 func validAssetID(id string) bool {

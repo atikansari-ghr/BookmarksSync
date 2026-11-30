@@ -137,6 +137,33 @@ func Create(ctx context.Context, opts Options) (Result, error) {
 			return Result{}, errors.New("referenced branding asset is missing")
 		}
 	}
+	photos, err := snapshotProfilePhotoIDs(ctx, filepath.Join(stage, filepath.FromSlash(databaseName)))
+	if err != nil {
+		return Result{}, fmt.Errorf("read profile photo references: %w", err)
+	}
+	for _, id := range photos {
+		if !validAssetID(id) {
+			return Result{}, errors.New("account contains an invalid profile photo reference")
+		}
+		found := false
+		for _, ext := range []string{"png", "jpg"} {
+			name := "profile-photos/" + id + "." + ext
+			source := filepath.Join(opts.DataDir, "profile-photos", id+"."+ext)
+			if _, err := os.Lstat(source); err != nil {
+				continue
+			}
+			if !profilePhotoName.MatchString(name) {
+				return Result{}, errors.New("account contains an invalid profile photo reference")
+			}
+			if err := copyPrivateFile(source, filepath.Join(stage, filepath.FromSlash(name)), maxBrandingSize); err != nil {
+				return Result{}, errors.New("referenced profile photo could not be staged")
+			}
+			found = true
+		}
+		if !found {
+			return Result{}, errors.New("referenced profile photo is missing")
+		}
+	}
 	if locked {
 		opts.SnapshotLock.Unlock()
 		locked = false
@@ -516,6 +543,30 @@ func openSnapshotDB(path string) (*sql.DB, error) {
 		return nil, errors.New("backup database is invalid")
 	}
 	return db, nil
+}
+
+// snapshotProfilePhotoIDs lists the photo ids accounts reference in the staged
+// database, so a full backup carries exactly the photos in use.
+func snapshotProfilePhotoIDs(ctx context.Context, path string) ([]string, error) {
+	db, err := openSnapshotDB(path)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	rows, err := db.QueryContext(ctx, `SELECT photo_id FROM users WHERE photo_id IS NOT NULL ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 func snapshotBrandingSettings(ctx context.Context, path string) (map[string]string, error) {
