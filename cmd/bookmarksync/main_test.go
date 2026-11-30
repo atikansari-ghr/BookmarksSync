@@ -19,6 +19,7 @@ import (
 
 	"github.com/atikansari-ghr/BookmarksSync/internal/bookmarks"
 	"github.com/atikansari-ghr/BookmarksSync/internal/identity"
+	"github.com/atikansari-ghr/BookmarksSync/internal/network"
 	"github.com/atikansari-ghr/BookmarksSync/internal/oidcfake"
 )
 
@@ -265,13 +266,46 @@ func TestGeoGateStillProtectsFloccusWithoutPublicURL(t *testing.T) {
 	if code := request(); code != http.StatusUnauthorized {
 		t.Fatalf("allowed Floccus request should reach credential validation (401), got %d", code)
 	}
-	block, empty := "block", ""
+	// An administrator-style change through the versioned store applies to the
+	// running server immediately: first an explicit block rule, then an empty block list.
 	db = admin.db()
-	if _, err := identity.New(db.SQL()).UpdateSystemSettings(context.Background(), map[string]*string{"network.geo-mode": &block, "network.geo-countries": &empty}); err != nil {
+	store := network.NewPolicyStore(db.SQL(), nil)
+	st, err := store.State(context.Background())
+	if err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	if st.Confirmed.Kind != "migrated" || strings.Join(st.Confirmed.Policy.Countries, ",") != "GB" {
+		db.Close()
+		t.Fatalf("upgrade did not carry the earlier country policy forward: %+v", st.Confirmed)
+	}
+	blocked := st.Confirmed.Policy
+	blocked.Rules = []network.NetworkRule{{Action: network.RuleBlock, CIDR: "81.2.69.0/24"}}
+	rev, err := store.Apply(context.Background(), 0, st.Confirmed.ID, blocked)
+	if err != nil {
 		db.Close()
 		t.Fatal(err)
 	}
 	db.Close()
+	if code := request(); code != http.StatusForbidden {
+		t.Fatalf("pending block rule should apply at once, got %d", code)
+	}
+	db = admin.db()
+	store = network.NewPolicyStore(db.SQL(), nil)
+	if _, err := store.Cancel(context.Background(), 0, rev.ID); err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	open := st.Confirmed.Policy
+	open.Mode, open.Countries = "block", []string{}
+	rev, err = store.Apply(context.Background(), 0, st.Confirmed.ID, open)
+	if err == nil {
+		_, err = store.Confirm(context.Background(), 0, rev.ID)
+	}
+	db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if code := request(); code != http.StatusUnauthorized {
 		t.Fatalf("empty block list should allow known country before CLI reset, got %d", code)
 	}

@@ -94,6 +94,12 @@ func TestNetworkResetGeoRestoresDefaultsAndAuditsRecovery(t *testing.T) {
 	if !strings.Contains(out, "reset to allow IN,SA") {
 		t.Fatalf("reset output = %q", out)
 	}
+	shown, _ := c.mustRun("", "network", "policy")
+	for _, want := range []string{"confirmed revision", "(reset,", "country rule: allow IN,SA", "unknown locations: deny", "IP rules: 0 block, 0 trust"} {
+		if !strings.Contains(shown, want) {
+			t.Errorf("network policy output missing %q: %s", want, shown)
+		}
+	}
 	check := c.db()
 	defer check.Close()
 	var mode, countries string
