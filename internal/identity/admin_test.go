@@ -413,3 +413,56 @@ func TestAdminActivityIsSanitized(t *testing.T) {
 }
 
 func strptr(v string) *string { return &v }
+
+func TestInterfaceStyleSettingsRejectUnknownValues(t *testing.T) {
+	e := newFactorEnv(t)
+	ctx := context.Background()
+	for key, valid := range map[string]string{"ui.style": "hybrid", "ui.accent": "warm", "ui.reduced-motion": "true", "ui.last-workspace": "admin"} {
+		if _, err := e.svc.UpdateSettings(ctx, e.alice.ID, map[string]*string{key: &valid}); err != nil {
+			t.Errorf("valid %s rejected: %v", key, err)
+		}
+	}
+	for key, invalid := range map[string]string{"ui.style": "neon", "ui.accent": "ocean-glass", "ui.reduced-motion": "yes", "ui.last-workspace": "/admin"} {
+		if _, err := e.svc.UpdateSettings(ctx, e.alice.ID, map[string]*string{key: &invalid}); !errors.Is(err, identity.ErrInvalid) {
+			t.Errorf("accepted %s=%q: %v", key, invalid, err)
+		}
+	}
+	// An administrator may set a style default; the last workspace is personal only.
+	style := "clean"
+	if _, err := e.svc.UpdateUserSettingDefaults(ctx, e.bob.ID, map[string]*string{"ui.style": &style}); err != nil {
+		t.Fatalf("style default: %v", err)
+	}
+	ws := "admin"
+	if _, err := e.svc.UpdateUserSettingDefaults(ctx, e.bob.ID, map[string]*string{"ui.last-workspace": &ws}); !errors.Is(err, identity.ErrInvalid) {
+		t.Fatalf("last-workspace default accepted: %v", err)
+	}
+}
+
+func TestDemotionForgetsTheAdministrationWorkspace(t *testing.T) {
+	e := newFactorEnv(t)
+	ctx := context.Background()
+	if _, err := e.svc.CreateUser(ctx, "root", goodPassword, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.UpdateUser(ctx, e.alice.ID, nil, boolp(true)); err != nil {
+		t.Fatal(err)
+	}
+	ws, style := "admin", "glass"
+	if _, err := e.svc.UpdateSettings(ctx, e.alice.ID, map[string]*string{"ui.last-workspace": &ws, "ui.style": &style}); err != nil {
+		t.Fatal(err)
+	}
+	// Suspending keeps the role, so the destination stays.
+	if _, err := e.svc.UpdateUser(ctx, e.alice.ID, boolp(false), nil); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := e.svc.Settings(ctx, e.alice.ID); s["ui.last-workspace"] != "admin" {
+		t.Fatalf("suspension dropped the workspace: %v", s)
+	}
+	if _, err := e.svc.UpdateUser(ctx, e.alice.ID, nil, boolp(false)); err != nil {
+		t.Fatal(err)
+	}
+	s, err := e.svc.Settings(ctx, e.alice.ID)
+	if err != nil || s["ui.last-workspace"] != "" || s["ui.style"] != "glass" {
+		t.Fatalf("after demotion = %v, %v", s, err)
+	}
+}

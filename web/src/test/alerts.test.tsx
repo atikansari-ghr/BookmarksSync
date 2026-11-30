@@ -139,7 +139,7 @@ describe('alerts', () => {
 })
 
 describe('admin alert settings', () => {
-  beforeEach(() => go('/admin'))
+  beforeEach(() => go('/admin/notifications#alerts'))
 
   const adminAlerts = {
     settings: {

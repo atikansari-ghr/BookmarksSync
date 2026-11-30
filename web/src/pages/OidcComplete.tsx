@@ -36,7 +36,7 @@ export function OidcComplete() {
 
   useEffect(() => {
     if (outcome.result === 'signed_in') {
-      void afterSignIn(client).then(signInDestination).then((to) => navigate(to, { replace: true }))
+      void afterSignIn(client).then(() => signInDestination()).then((to) => navigate(to, { replace: true }))
       return
     }
     // A provider sign-in that did not complete must not remember a later one.

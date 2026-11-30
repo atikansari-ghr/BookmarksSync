@@ -29,7 +29,7 @@ export function SecondFactorForm({ flowId, onBack }: { flowId: string; onBack?: 
       const state = await client.request<SessionState>('POST', '/api/v1/auth/login/second-factor', body, { reauth: false })
       setSession(state)
       await afterSignIn(client, state)
-      navigate(await signInDestination(), { replace: true })
+      navigate(await signInDestination(state.user), { replace: true })
     } catch (err) {
       setValue('')
       if (err instanceof ApiError && err.status === 401) {

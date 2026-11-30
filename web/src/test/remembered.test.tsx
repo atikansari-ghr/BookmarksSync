@@ -44,7 +44,7 @@ async function signInWithPassword(remember: boolean) {
   await user.type(screen.getByLabelText('Password'), 'correct horse battery')
   if (remember) await user.click(screen.getByLabelText('Remember this account on this browser'))
   await user.click(screen.getByRole('button', { name: /^Sign in$/ }))
-  await waitFor(() => expect(window.location.pathname).toBe('/auth/security'))
+  await waitFor(() => expect(window.location.pathname).toBe('/dashboard'))
 }
 
 describe('remembered account picker', () => {
@@ -87,7 +87,7 @@ describe('remembered account picker', () => {
     await user.click(screen.getByRole('button', { name: /^Sign in$/ }))
     await user.type(await screen.findByLabelText('Authentication code'), '123456')
     await user.click(screen.getByRole('button', { name: 'Verify' }))
-    await waitFor(() => expect(window.location.pathname).toBe('/auth/security'))
+    await waitFor(() => expect(window.location.pathname).toBe('/dashboard'))
     expect(stored()).toHaveLength(1)
     expect(memoryStorage.has('session:bookmarksync.rememberIntent')).toBe(false)
   })
@@ -121,7 +121,7 @@ describe('remembered account picker', () => {
     expect(screen.getByText(/Anyone who uses this browser profile can see these accounts/)).toBeInTheDocument()
     expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Sign in as Alice Example (alice)' }))
-    await waitFor(() => expect(window.location.pathname).toBe('/auth/security'))
+    await waitFor(() => expect(window.location.pathname).toBe('/dashboard'))
     expect(get).toHaveBeenCalledTimes(1)
     expect(srv.find('POST', '/api/v1/auth/passkey/login/begin')[0].body).toEqual({ accountHint: hintA })
     // Display details refresh after the sign-in (a rename shows up next time).
@@ -147,7 +147,7 @@ describe('remembered account picker', () => {
     await waitFor(() => expect(screen.getByLabelText('Password')).toHaveFocus())
     await user.type(screen.getByLabelText('Password'), 'pw')
     await user.click(screen.getByRole('button', { name: /^Sign in$/ }))
-    await waitFor(() => expect(window.location.pathname).toBe('/auth/security'))
+    await waitFor(() => expect(window.location.pathname).toBe('/dashboard'))
     expect(srv.find('POST', '/api/v1/auth/login')[0].body).toEqual({ username: 'alice', password: 'pw' })
     expect(stored()).toHaveLength(1)
   })

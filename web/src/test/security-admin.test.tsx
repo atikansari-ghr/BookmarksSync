@@ -53,6 +53,7 @@ describe('admin sign-in protection, audit and traffic', () => {
   beforeEach(() => go('/admin'))
 
   it('lists active blocks with their reason and unblocks one', async () => {
+    go('/admin/security#protection')
     const api = mockServer(routes())
     let lifted = false
     api.set('DELETE /api/v1/admin/security/blocks/4', () => { lifted = true; return { status: 200, body: { ...autoBlock, active: false, liftedAt: '2026-11-30T08:30:00Z' } } })
@@ -74,6 +75,7 @@ describe('admin sign-in protection, audit and traffic', () => {
   })
 
   it('shows ended blocks on request', async () => {
+    go('/admin/security#protection')
     const api = mockServer(routes())
     render(<App />)
     const user = userEvent.setup()
@@ -85,6 +87,7 @@ describe('admin sign-in protection, audit and traffic', () => {
   })
 
   it('blocks an address manually and explains server-side refusals', async () => {
+    go('/admin/security#protection')
     const api = mockServer(routes())
     api.set('POST /api/v1/admin/security/blocks', (c) => {
       const body = c.body as { address: string; minutes: number; note: string }
@@ -109,6 +112,7 @@ describe('admin sign-in protection, audit and traffic', () => {
   })
 
   it('saves the blocking rule without overwriting retention settings', async () => {
+    go('/admin/security#protection')
     const api = mockServer(routes())
     api.set('PUT /api/v1/admin/security/settings', (c) => ({ status: 200, body: { settings: c.body, auditKeptForever: false } }))
     render(<App />)
@@ -123,6 +127,7 @@ describe('admin sign-in protection, audit and traffic', () => {
   })
 
   it('shows the audit log with names, filters and paging', async () => {
+    go('/admin/activity')
     const api = mockServer(routes())
     render(<App />)
     const user = userEvent.setup()
@@ -143,6 +148,7 @@ describe('admin sign-in protection, audit and traffic', () => {
   })
 
   it('summarizes traffic without exposing paths', async () => {
+    go('/admin/activity')
     const api = mockServer(routes())
     render(<App />)
     const user = userEvent.setup()
@@ -163,6 +169,7 @@ describe('admin sign-in protection, audit and traffic', () => {
   })
 
   it('warns that zero audit retention keeps entries forever and saves retention', async () => {
+    go('/admin/activity')
     const api = mockServer(routes())
     api.set('PUT /api/v1/admin/security/settings', (c) => ({ status: 200, body: { settings: c.body, auditKeptForever: true } }))
     render(<App />)
@@ -179,6 +186,7 @@ describe('admin sign-in protection, audit and traffic', () => {
   })
 
   it('reports a server without security protection plainly', async () => {
+    go('/admin/security#protection')
     const r = routes()
     r['GET /api/v1/admin/security/settings'] = err(503, 'not_configured', 'security protection is not configured')
     r['GET /api/v1/admin/security/blocks'] = err(503, 'not_configured', 'security protection is not configured')

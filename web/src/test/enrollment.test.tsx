@@ -42,9 +42,10 @@ describe('invitation page', () => {
     await user.type(screen.getByLabelText('New password'), PASSWORD)
     await user.type(screen.getByLabelText('Confirm new password'), PASSWORD)
     await user.click(screen.getByRole('button', { name: 'Set password and sign in' }))
-    await waitFor(() => expect(window.location.pathname).toBe('/auth/security'))
+    await waitFor(() => expect(window.location.pathname).toBe('/dashboard'))
     expect(srv.find('POST', '/api/v1/auth/invitation/accept')[0].body).toEqual({ token: TOKEN, password: PASSWORD })
-    expect(await screen.findByRole('heading', { name: 'Account security' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Dashboard' })).toBeInTheDocument()
+    expect(await screen.findByText('Welcome! Your account is ready.')).toBeInTheDocument()
   })
 
   it('explains an invalid, expired or used link and links to sign in', async () => {
@@ -137,7 +138,7 @@ describe('enrollment page', () => {
     await user.type(await screen.findByLabelText('New password'), PASSWORD)
     await user.type(screen.getByLabelText('Confirm new password'), PASSWORD)
     await user.click(screen.getByRole('button', { name: 'Set new password' }))
-    await waitFor(() => expect(window.location.pathname).toBe('/auth/security'))
+    await waitFor(() => expect(window.location.pathname).toBe('/dashboard'))
     const call = srv.find('POST', '/api/v1/auth/enrollment/password')[0]
     expect(call.body).toEqual({ newPassword: PASSWORD })
     expect(call.headers.get('X-CSRF-Token')).toBe('csrf-r')

@@ -12,7 +12,10 @@ type Filters = { q: string; role: '' | 'admin' | 'user'; state: '' | 'active' | 
 type Secret = { password: string; expiresAt: string | null }
 type Created = AdminUser & { temporaryPassword?: string }
 
-const themes: [string, string][] = [['', 'Use account default'], ['classic', 'Classic'], ['ocean-glass', 'Ocean Glass'], ['midnight-glass', 'Midnight Glass'], ['warm-glass', 'Warm Glass']]
+const styles: [string, string][] = [['', 'Style: Hybrid (standard)'], ['clean', 'Style: Clean'], ['glass', 'Style: Glass'], ['hybrid', 'Style: Hybrid']]
+const legacyStyle: Record<string, string> = { classic: 'clean', 'ocean-glass': 'glass', 'midnight-glass': 'glass', 'warm-glass': 'glass' }
+/** The administrator-set style default; an older theme default reads as its style. */
+const styleDefaultOf = (u: AdminUser) => u.styleDefault ?? legacyStyle[u.themeDefault ?? ''] ?? ''
 
 /** The administrator's account list: server-side search and paging, enrollment and per-account actions. */
 export function AdminUsers() {
@@ -40,7 +43,7 @@ export function AdminUsers() {
       if (!live) return
       const users = result.users ?? []
       setData({ ...result, users })
-      setThemeDefaults((prev) => ({ ...prev, ...Object.fromEntries(users.map((u) => [u.id, u.themeDefault ?? ''])) }))
+      setThemeDefaults((prev) => ({ ...prev, ...Object.fromEntries(users.map((u) => [u.id, styleDefaultOf(u)])) }))
       setManaged((m) => (m && users.find((u) => u.id === m.id)) || m)
     }).catch((e: unknown) => {
       if (live && !isCancelled(e)) setError(serverMessage(e, 'The account list could not be loaded.'))
@@ -57,8 +60,8 @@ export function AdminUsers() {
     setError(''); setNotice('')
     setThemeDefaults((prev) => ({ ...prev, [user.id]: theme }))
     try {
-      await client.request('PATCH', `/api/v1/admin/users/${user.id}/settings`, { 'ui.theme': theme || null })
-      setNotice(theme ? `Theme default saved for ${user.username}.` : `Theme default cleared for ${user.username}.`)
+      await client.request('PATCH', `/api/v1/admin/users/${user.id}/settings`, { 'ui.style': theme || null })
+      setNotice(theme ? `Style default saved for ${user.username}.` : `Style default cleared for ${user.username}.`)
     } catch (e) {
       setThemeDefaults((current) => current[user.id] === theme ? { ...current, [user.id]: previous } : current)
       if (!isCancelled(e)) setError(serverMessage(e, 'User default could not be saved.'))
@@ -69,7 +72,7 @@ export function AdminUsers() {
   return (
     <section className="ws-card glass admin-section" aria-labelledby="users-title">
       <div className="admin-section-head">
-        <div><h2 id="users-title">Users</h2><p className="muted small">Invite people, issue temporary passwords, and manage roles. Passwords and invitation links are never shown in this list.</p></div>
+        <div><h2 id="users-title">Accounts</h2><p className="muted small">Invite people, issue temporary passwords, and manage roles. Passwords and invitation links are never shown in this list.</p></div>
         <button type="button" className="btn primary" onClick={() => { setNotice(''); setAdding(true) }}>Add user</button>
       </div>
       <form className="admin-user-filters" onSubmit={search} role="search">
@@ -101,7 +104,7 @@ export function AdminUsers() {
               </div>
               <div className="admin-user-cell small"><span className="admin-user-label">Usage</span><span>{plural(user.bookmarkCount, 'bookmark')}</span><span>{formatBytes(user.storageBytes)}</span><span>{plural(user.connectionCount, 'connection')}</span></div>
               <div className="admin-user-actions">
-                <select aria-label={`Theme default for ${user.username}`} value={themeDefaults[user.id] ?? ''} onChange={(e) => void setThemeDefault(user, e.target.value)}>{themes.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+                <select aria-label={`Style default for ${user.username}`} value={themeDefaults[user.id] ?? ''} onChange={(e) => void setThemeDefault(user, e.target.value)}>{styles.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
                 <button type="button" className="btn outline small" aria-label={`Manage ${user.username}`} onClick={() => { setNotice(''); setManaged(user) }}>Manage</button>
               </div>
               {user.state === 'pending' && <InvitationLine invitation={user.invitation} />}

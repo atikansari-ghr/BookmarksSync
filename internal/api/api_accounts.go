@@ -228,6 +228,11 @@ func (a *API) listAccounts(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
+	styleDefaults, err := a.ids.ListUserStyleDefaults(r.Context())
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
 	out := make([]map[string]any, 0, len(users))
 	for _, u := range users {
 		row := userJSON(u)
@@ -250,6 +255,10 @@ func (a *API) listAccounts(w http.ResponseWriter, r *http.Request) {
 		row["themeDefault"] = nil
 		if theme, ok := themeDefaults[u.ID]; ok {
 			row["themeDefault"] = theme
+		}
+		row["styleDefault"] = nil
+		if style, ok := styleDefaults[u.ID]; ok {
+			row["styleDefault"] = style
 		}
 		if inv, ok := invitations[u.ID]; ok {
 			row["invitation"] = invitationJSON(inv)

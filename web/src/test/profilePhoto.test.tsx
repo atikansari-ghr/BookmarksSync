@@ -63,7 +63,7 @@ describe('round crop geometry', () => {
 })
 
 describe('admin profile photos', () => {
-  beforeEach(() => go('/admin'))
+  beforeEach(() => go('/admin/users'))
   afterEach(() => vi.restoreAllMocks())
 
   it('shows photos in the account list', async () => {

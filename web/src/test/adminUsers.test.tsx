@@ -26,7 +26,7 @@ function routes(users: unknown[] = [account(), pat]): Record<string, Route> {
   }
 }
 
-const usersSection = async () => (await screen.findByRole('heading', { name: 'Users' })).closest('section') as HTMLElement
+const usersSection = async () => (await screen.findByRole('heading', { name: 'Accounts' })).closest('section') as HTMLElement
 const lastQuery = (calls: Call[]) => calls[calls.length - 1].query
 
 async function manage(name: string) {
@@ -36,7 +36,7 @@ async function manage(name: string) {
 }
 
 describe('admin users', () => {
-  beforeEach(() => go('/admin'))
+  beforeEach(() => go('/admin/users'))
 
   it('lists accounts with state, invitation and usage, and sends search and filters to the server', async () => {
     const api = mockServer(routes([account({ passwordChangeRequired: true, temporaryPasswordExpiresAt: future, lastSignInAt: '2026-11-28T09:00:00Z' }), pat]))

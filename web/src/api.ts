@@ -511,6 +511,7 @@ export interface AdminUser {
   storageBytes: number
   connectionCount: number
   themeDefault?: string | null
+  styleDefault?: string | null
 }
 
 /** POST /api/v1/auth/invitation/inspect: read-only preview of an invitation link. */

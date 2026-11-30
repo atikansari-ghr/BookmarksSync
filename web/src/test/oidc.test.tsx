@@ -25,15 +25,15 @@ describe('OIDC completion page', () => {
     const user = userEvent.setup()
     await user.type(screen.getByLabelText('Authentication code'), '654321')
     await user.click(screen.getByRole('button', { name: 'Verify' }))
-    await waitFor(() => expect(window.location.pathname).toBe('/auth/security'))
+    await waitFor(() => expect(window.location.pathname).toBe('/dashboard'))
     expect(srv.find('POST', '/api/v1/auth/login/second-factor')[0].body).toEqual({ flowId: 'oidc-flow-handle', code: '654321' })
   })
 
-  it('opens the security page after a provider sign-in', async () => {
+  it('opens My Bookmarks after a provider sign-in', async () => {
     go('/auth/oidc/complete?result=signed_in')
     mockServer({ ...base, 'GET /api/v1/auth/session': { status: 200, body: sessionState() } })
     render(<App />)
-    await waitFor(() => expect(window.location.pathname).toBe('/auth/security'))
+    await waitFor(() => expect(window.location.pathname).toBe('/dashboard'))
   })
 
   it('confirms a newly linked account on the security page', async () => {

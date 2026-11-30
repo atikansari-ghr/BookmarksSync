@@ -153,6 +153,7 @@ describe('security page', () => {
   })
 
   it('creates a Floccus connection for a shared folder and shows setup details once', async () => {
+    go('/connections')
     let conns: unknown[] = []
     const srv = mockServer(base({
       'GET /api/v1/shares/incoming': { status: 200, body: { shares: [{ id: 4, folderTitle: 'Team links', mode: 'view', ownerId: 2 }] } },
@@ -188,6 +189,7 @@ describe('security page', () => {
   })
 
   it('keeps read/write connections available for your bookmarks and editable shares', async () => {
+    go('/connections')
     const posted: unknown[] = []
     const srv = mockServer(base({
       'GET /api/v1/shares/incoming': { status: 200, body: { shares: [
@@ -227,6 +229,7 @@ describe('security page', () => {
   })
 
   it('renames a Floccus connection without touching its secret or access', async () => {
+    go('/connections')
     let conns = [
       { id: 9, label: 'Login Flow v2 connection', kind: 'private', mode: 'edit', createdAt: now, lastUsedAt: null, revoked: false },
       { id: 10, label: 'office', kind: 'private', mode: 'view', createdAt: now, lastUsedAt: null, revoked: false },
@@ -265,6 +268,7 @@ describe('security page', () => {
   })
 
   it('cancelling a rename writes nothing and failed renames keep the typed name', async () => {
+    go('/connections')
     const conns = [{ id: 9, label: 'laptop', kind: 'private', mode: 'edit', createdAt: now, lastUsedAt: null, revoked: false }]
     const srv = mockServer(base({
       'GET /api/v1/me/connections': { status: 200, body: { connections: conns } },
@@ -425,14 +429,18 @@ describe('security page', () => {
     expect(screen.queryByRole('region', { name: 'Linked accounts' })).not.toBeInTheDocument()
   })
 
-  it('links to the dashboard but keeps workspace themes and admin controls there', async () => {
+  it('lives in My Bookmarks with appearance settings and no administration links for a regular user', async () => {
     mockServer(base())
     render(<App />)
     await screen.findByRole('region', { name: 'Personal API tokens' })
-    expect(screen.getByRole('button', { name: 'Dashboard' })).toBeInTheDocument()
-    expect(screen.queryByText(/admin/i, { selector: 'a,button,h2' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /theme|dark mode|light mode/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'Workspace' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Security & appearance' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: 'Dashboard' })).toBeInTheDocument()
+    expect(screen.queryByText(/administration/i, { selector: 'a,button,h2' })).not.toBeInTheDocument()
+    expect(section('Appearance')).toBeInTheDocument()
     expect(section('Active sessions')).toBeInTheDocument()
+    // Connections have their own page now.
+    expect(screen.queryByRole('region', { name: 'Floccus connections' })).not.toBeInTheDocument()
   })
 })
 

@@ -79,9 +79,21 @@ func (u *UI) Register(r server.Registrar) {
 	r.Handle("GET /auth", http.HandlerFunc(u.serve))
 	r.Handle("GET /{$}", http.RedirectHandler("/auth/login", http.StatusFound))
 	// Workspace pages: exact paths only, so no unknown path falls back to the app shell.
-	for _, page := range []string{"/bookmarks", "/tags", "/shortcuts", "/alerts", "/duplicates", "/dashboard", "/admin"} {
+	for _, page := range WorkspacePages {
 		r.Handle("GET "+page, http.HandlerFunc(u.serveShell))
 	}
+}
+
+// WorkspacePages are the exact client-side routes of the two signed-in workspaces:
+// My Bookmarks and Administration (spec section 4). Serving the shell grants no
+// access: every administration request is still checked by the API.
+var WorkspacePages = []string{
+	// My Bookmarks
+	"/dashboard", "/bookmarks", "/favorites", "/shared", "/tags", "/shortcuts", "/duplicates",
+	"/link-checks", "/trash", "/connections", "/account",
+	// Administration
+	"/admin", "/admin/users", "/admin/security", "/admin/activity", "/admin/notifications",
+	"/admin/backups", "/admin/updates", "/admin/settings",
 }
 
 func (u *UI) serveShell(w http.ResponseWriter, r *http.Request) {

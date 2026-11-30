@@ -52,7 +52,7 @@ export function LoginPage() {
   async function finish(state: SessionState, rememberThis: boolean) {
     setSession(state)
     await afterSignIn(client, state, rememberThis)
-    navigate(await signInDestination(), { replace: true })
+    navigate(await signInDestination(state.user), { replace: true })
   }
 
   function openForm(account: RememberedAccount | null, message = '') {
@@ -81,7 +81,7 @@ export function LoginPage() {
       .then(async (s) => {
         if (!live) return
         setSession(s)
-        navigate(await signInDestination(), { replace: true })
+        navigate(await signInDestination(s.user), { replace: true })
       })
       .catch(() => {})
     client

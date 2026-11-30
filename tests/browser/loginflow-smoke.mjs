@@ -96,7 +96,7 @@ try {
   results.push({ name: 'real password login → named explicit consent → one-time app credential → Floccus folder API → server label', status: 'PASS' })
   results.push({ name: 'desktop/mobile layout and script-inaccessible secrets', status: 'PASS' })
   // Exercise the real Settings control and keep using the original app password.
-  await page.goto(origin + '/auth/security')
+  await page.goto(origin + '/connections')
   await page.getByRole('button', { name: `Rename ${defaultLabel}`, exact: true }).click()
   const rename = page.getByRole('dialog', { name: 'Rename connection', exact: true })
   await rename.getByLabel('New connection name', { exact: true }).fill('BookmarksSync-Home-Firefox')

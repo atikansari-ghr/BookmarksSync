@@ -68,22 +68,50 @@ function adminRoutes(): Record<string, Route> {
 describe('admin workspace', () => {
   beforeEach(() => go('/admin'))
 
-  it('shows account usage, host health, and sanitized activity', async () => {
+  it('shows server health and real summaries on the overview without private data', async () => {
     mockServer(adminRoutes())
     render(<App />)
     expect(await screen.findByRole('heading', { name: 'Server health' })).toBeInTheDocument()
-    await screen.findByText('No backup runs yet.')
-    expect(screen.getByText('12%')).toBeInTheDocument()
+    expect(await screen.findByText('12%')).toBeInTheDocument()
     expect(screen.getByText('2 server errors')).toBeInTheDocument()
-    expect(screen.getByText('sam')).toBeInTheDocument()
+    const accounts = (await screen.findByRole('heading', { name: 'Accounts' })).closest('section') as HTMLElement
+    expect(await within(accounts).findByText('2 KB')).toBeInTheDocument()
+    expect(within(accounts).getByText(/does not prove that a sync finished/)).toBeInTheDocument()
+    const backups = screen.getByRole('heading', { name: 'Backups' }).closest('section') as HTMLElement
+    expect(await within(backups).findByText('None yet')).toBeInTheDocument()
+    expect(within(backups).getByText('1 enabled')).toBeInTheDocument()
+    const updates = screen.getByRole('heading', { name: 'Updates' }).closest('section') as HTMLElement
+    expect(await within(updates).findByText('Update available')).toBeInTheDocument()
+    const security = screen.getByRole('heading', { name: 'Security' }).closest('section') as HTMLElement
+    expect(await within(security).findByText('Blocked addresses')).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'Administration' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('reports a failing overview card on its own', async () => {
+    const routes = adminRoutes()
+    routes['GET /api/v1/admin/security/blocks'] = err(503, 'not_configured', 'security protection is not configured')
+    mockServer(routes)
+    render(<App />)
+    const security = (await screen.findByRole('heading', { name: 'Security' })).closest('section') as HTMLElement
+    expect(await within(security).findByRole('alert')).toHaveTextContent('security protection is not configured')
+    expect(await screen.findByText('12%')).toBeInTheDocument()
+  })
+
+  it('lists accounts and administrative activity on their own pages', async () => {
+    go('/admin/users')
+    mockServer(adminRoutes())
+    const { unmount } = render(<App />)
+    expect(await screen.findByText('sam')).toBeInTheDocument()
     expect(screen.getByText('2 KB')).toBeInTheDocument()
-    expect(screen.getByText('User created')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'System backups' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'GeoLite country database' })).not.toBeInTheDocument()
-    expect(screen.getAllByText(/nas:bookmarks/)).toHaveLength(2)
+    unmount()
+    go('/admin/activity#admin')
+    render(<App />)
+    expect(await screen.findByText('User created')).toBeInTheDocument()
   })
 
   it('shows the installed build and available release without auto-installing', async () => {
+    go('/admin/updates')
     mockServer(adminRoutes())
     render(<App />)
     await screen.findByRole('heading', { name: 'Software updates' })
@@ -94,6 +122,7 @@ describe('admin workspace', () => {
   })
 
   it('keeps the admin workspace usable when the server reports no eligible releases', async () => {
+    go('/admin/updates')
     // Legacy empty-catalog responses used null. Keep the workspace usable even
     // if such a response reaches the client; the server now guarantees an array.
     const routes = adminRoutes()
@@ -102,12 +131,12 @@ describe('admin workspace', () => {
     mockServer(routes)
     render(<App />)
     expect(await screen.findByText('No eligible published Linux builds were found.')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Server health' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
     expect(errors).not.toHaveBeenCalled()
   })
 
   it('requires explicit confirmation before queueing an update', async () => {
+    go('/admin/updates')
     const routes = adminRoutes()
     routes['GET /api/v1/admin/updates'] = { status: 200, body: { installedCommit: 'dddddddddddddddddddddddddddddddddddddddd', updateAvailable: true, applyAvailable: true, releases: [{ tag: 'build-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', commit: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', publishedAt: '2026-11-23T12:00:00Z', url: 'https://github.com/atikansari-ghr/BookmarksSync/releases/tag/build-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' }], latest: { tag: 'build-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', commit: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', publishedAt: '2026-11-23T12:00:00Z', url: 'https://github.com/atikansari-ghr/BookmarksSync/releases/tag/build-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' } } }
     const api = mockServer(routes)
@@ -126,8 +155,10 @@ describe('admin workspace', () => {
   })
 
   it('saves MaxMind credentials without echoing the key and shows host-managed status', async () => {
+    go('/admin/security')
     const api = mockServer(adminRoutes())
     render(<App />)
+    fireEvent.click(await screen.findByRole('tab', { name: 'Country database' }))
     await screen.findByRole('heading', { name: 'Country database' })
     fireEvent.change(await screen.findByLabelText('MaxMind account ID'), { target: { value: '123456' } })
     fireEvent.change(screen.getByLabelText('MaxMind license key'), { target: { value: 'abcdefghijklmnop_KEY' } })
@@ -143,17 +174,20 @@ describe('admin workspace', () => {
   it('shows a host-managed country database as read-only', async () => {
     const routes = adminRoutes()
     routes['GET /api/v1/admin/geoip'] = { status: 200, body: geoState({ mode: 'host', database: { available: true, buildTime: '2026-11-25T00:00:00Z', edition: 'GeoLite2-Country' } }) }
+    go('/admin/security')
     mockServer(routes)
     render(<App />)
+    fireEvent.click(await screen.findByRole('tab', { name: 'Country database' }))
     expect(await screen.findByText('The server host')).toBeInTheDocument()
     expect(screen.queryByLabelText('MaxMind license key')).not.toBeInTheDocument()
     expect(screen.getByText(/BOOKMARKSYNC_GEOIP_UPDATES=app/)).toBeInTheDocument()
   })
 
   it('previews and applies an access policy with confirmation', async () => {
+    go('/admin/security')
     const api = mockServer(adminRoutes())
     render(<App />)
-    await screen.findByRole('heading', { name: /Security & Access/ })
+    await screen.findByRole('tab', { name: 'Access policy' })
     expect(await screen.findByText('192.0.2.1')).toBeInTheDocument()
     expect(screen.getByText('Through a trusted proxy')).toBeInTheDocument()
     expect(screen.getByText('Not available')).toBeInTheDocument()
@@ -188,16 +222,18 @@ describe('admin workspace', () => {
   })
 
   it('keeps other admin sections available if the access policy request fails', async () => {
+    go('/admin/security')
     const routes = adminRoutes()
     routes['GET /api/v1/admin/network-policy'] = err(503, 'network_policy_unavailable')
     mockServer(routes)
     render(<App />)
-    expect(await screen.findByRole('heading', { name: 'Server health' })).toBeInTheDocument()
-    expect(await screen.findByText('sam')).toBeInTheDocument()
     expect(await screen.findByText(/policy|unavailable|could not be loaded/i, { selector: '[role=alert]' })).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'Administration' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
   })
 
   it('saves the backup schedule, tests a destination, and starts a manual run', async () => {
+    go('/admin/backups')
     const api = mockServer(adminRoutes())
     const user = userEvent.setup()
     render(<App />)
@@ -214,6 +250,7 @@ describe('admin workspace', () => {
   })
 
   it('shows encryption state and confirms before requesting a recovery key', async () => {
+    go('/admin/backups')
     const api = mockServer(adminRoutes())
     const user = userEvent.setup()
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
@@ -231,6 +268,7 @@ describe('admin workspace', () => {
   })
 
   it('keeps destination encryption off by default and saves the selected setting', async () => {
+    go('/admin/backups')
     const api = mockServer(adminRoutes())
     render(<App />)
     await screen.findByRole('heading', { name: 'System backups' })
@@ -245,10 +283,11 @@ describe('admin workspace', () => {
   })
 
   it('saves provider settings without echoing secrets and sends explicit test messages', async () => {
+    go('/admin/notifications')
     const api = mockServer(adminRoutes())
     const user = userEvent.setup()
     render(<App />)
-    await screen.findByRole('heading', { name: 'Notifications' })
+    await screen.findByRole('heading', { level: 1, name: 'Notifications' })
     await user.type(screen.getByLabelText('SMTP server'), 'smtp.example.com')
     await user.clear(screen.getByLabelText('Sender address'))
     await user.type(screen.getByLabelText('Sender address'), 'bookmarks@example.com')
@@ -269,9 +308,11 @@ describe('admin workspace', () => {
   })
 
   it('turns site icons on and requests a bounded refresh without showing any site', async () => {
+    go('/admin/settings')
     const api = mockServer(adminRoutes())
     const user = userEvent.setup()
     render(<App />)
+    await user.click(await screen.findByRole('tab', { name: 'Site icons' }))
     const section = (await screen.findByRole('heading', { name: 'Site icons' })).closest('section') as HTMLElement
     await within(section).findByText('Icons cached')
     expect(section.textContent).not.toMatch(/https?:/)
@@ -285,16 +326,17 @@ describe('admin workspace', () => {
   })
 
   it('limits branding text fields to the server accepted lengths', async () => {
+    go('/admin/settings')
     mockServer(adminRoutes())
     render(<App />)
-    await screen.findByRole('heading', { name: 'Server health' })
-    expect(screen.getByLabelText('Application title')).toHaveAttribute('maxLength', '80')
+    expect(await screen.findByLabelText('Application title')).toHaveAttribute('maxLength', '80')
     expect(screen.getByLabelText('Sign-in title')).toHaveAttribute('maxLength', '100')
     expect(screen.getByLabelText('Tagline')).toHaveAttribute('maxLength', '160')
     expect(screen.getByLabelText('Supporting line')).toHaveAttribute('maxLength', '240')
   })
 
   it('pages through accounts on the server instead of loading every account at once', async () => {
+    go('/admin/users')
     const routes = adminRoutes()
     routes['GET /api/v1/admin/users'] = (call) => call.query.get('page') === '1'
       ? { status: 200, body: { users: [account({ id: 3, username: 'lee', fullName: '', bookmarkCount: 0, folderCount: 2, storageBytes: 0, connectionCount: 0 })], page: 1, limit: 25, hasMore: false } }
@@ -312,41 +354,52 @@ describe('admin workspace', () => {
     expect(api.find('GET', '/api/v1/admin/users').filter((call) => call.query.get('limit') !== '200').map((call) => [call.query.get('page'), call.query.get('limit')])).toEqual([['0', '25'], ['1', '25']])
   })
 
-  it('saves branding preferences and per-user theme defaults', async () => {
+  it('saves branding preferences', async () => {
+    go('/admin/settings')
     const api = mockServer(adminRoutes())
     render(<App />)
-    await screen.findByRole('heading', { name: 'Server health' })
-    fireEvent.change(screen.getByLabelText('Application title'), { target: { value: 'My Bookmarks' } })
+    fireEvent.change(await screen.findByLabelText('Application title'), { target: { value: 'My Bookmarks' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save branding' }))
     await waitFor(() => expect(api.find('PATCH', '/api/v1/admin/settings')).toHaveLength(1))
     expect(api.find('PATCH', '/api/v1/admin/settings')[0].body).toEqual({ 'branding.app-title': 'My Bookmarks' })
-    fireEvent.change(await screen.findByLabelText('Theme default for sam'), { target: { value: 'midnight-glass' } })
-    await waitFor(() => expect(api.find('PATCH', '/api/v1/admin/users/2/settings')).toHaveLength(1))
   })
 
-  it('keeps an unset user theme default selectable and rolls back failed saves', async () => {
+  it('saves per-user style defaults and shows a carried-over theme default as its style', async () => {
+    go('/admin/users')
+    const routes = adminRoutes()
+    routes['GET /api/v1/admin/users'] = { status: 200, body: { users: [account({ themeDefault: 'warm-glass', styleDefault: null })], page: 0, limit: 25, hasMore: false } }
+    const api = mockServer(routes)
+    render(<App />)
+    const style = await screen.findByLabelText('Style default for sam')
+    expect(style).toHaveValue('glass')
+    fireEvent.change(style, { target: { value: 'clean' } })
+    await waitFor(() => expect(api.find('PATCH', '/api/v1/admin/users/2/settings')).toHaveLength(1))
+    expect(api.find('PATCH', '/api/v1/admin/users/2/settings')[0].body).toEqual({ 'ui.style': 'clean' })
+  })
+
+  it('keeps an unset user style default selectable and rolls back failed saves', async () => {
+    go('/admin/users')
     const routes = adminRoutes()
     routes['PATCH /api/v1/admin/users/2/settings'] = err(500, 'server_error')
     const api = mockServer(routes)
     render(<App />)
     const user = userEvent.setup()
-    await screen.findByRole('heading', { name: 'Server health' })
-    const theme = await screen.findByLabelText('Theme default for sam')
-    expect(theme).toHaveValue('')
-    await user.selectOptions(theme, 'ocean-glass')
+    const style = await screen.findByLabelText('Style default for sam')
+    expect(style).toHaveValue('')
+    await user.selectOptions(style, 'glass')
     await waitFor(() => expect(api.find('PATCH', '/api/v1/admin/users/2/settings')).toHaveLength(1))
-    expect(theme).toHaveValue('')
+    expect(style).toHaveValue('')
     expect(await screen.findByRole('alert')).toHaveTextContent('server_error')
   })
 
   it('clears a saved branding override when the admin restores the built-in default', async () => {
+    go('/admin/settings')
     const routes = adminRoutes()
     routes['GET /api/v1/admin/settings'] = { status: 200, body: { settings: { 'branding.tagline': 'Custom tagline' } } }
     const api = mockServer(routes)
     render(<App />)
     const user = userEvent.setup()
-    await screen.findByRole('heading', { name: 'Server health' })
-    const tagline = screen.getByLabelText('Tagline')
+    const tagline = await screen.findByLabelText('Tagline')
     await user.clear(tagline)
     await user.type(tagline, 'Your bookmarks. Your browsers. Your control.')
     await user.click(screen.getByRole('button', { name: 'Save branding' }))
@@ -355,9 +408,10 @@ describe('admin workspace', () => {
   })
 
   it('uploads a logo as multipart data and shows the new preview', async () => {
+    go('/admin/settings')
     const api = mockServer(adminRoutes())
     render(<App />)
-    await screen.findByRole('heading', { name: 'Server health' })
+    await screen.findByLabelText('Login logo image')
     const file = new File(['small image'], 'logo.png', { type: 'image/png' })
     fireEvent.change(screen.getByLabelText('Login logo image'), { target: { files: [file] } })
     await waitFor(() => expect(api.find('POST', '/api/v1/admin/settings/assets')).toHaveLength(1))
@@ -370,6 +424,7 @@ describe('admin workspace', () => {
   })
 
   it('reauthenticates and retries a branding image upload when the recent sign-in window expires', async () => {
+    go('/admin/settings')
     let uploads = 0
     const api = mockServer(adminRoutes())
     api.set('POST /api/v1/admin/settings/assets', (call) => {
@@ -385,8 +440,7 @@ describe('admin workspace', () => {
     })
     render(<App />)
     const user = userEvent.setup()
-    await screen.findByRole('heading', { name: 'Server health' })
-    fireEvent.change(screen.getByLabelText('Login logo image'), { target: { files: [new File(['image'], 'logo.png', { type: 'image/png' })] } })
+    fireEvent.change(await screen.findByLabelText('Login logo image'), { target: { files: [new File(['image'], 'logo.png', { type: 'image/png' })] } })
     const dialog = await screen.findByRole('dialog', { name: 'Confirm your password' })
     await user.type(screen.getByLabelText('Password'), 'right password')
     await user.click(within(dialog).getByRole('button', { name: 'Confirm' }))

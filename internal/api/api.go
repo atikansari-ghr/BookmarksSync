@@ -56,6 +56,7 @@ type Identity interface {
 	ListUsers(context.Context) ([]identity.UserInfo, error)
 	ListUsersPage(context.Context, int, int) ([]identity.UserInfo, error)
 	ListUserThemeDefaults(context.Context) (map[int64]string, error)
+	ListUserStyleDefaults(context.Context) (map[int64]string, error)
 	CreateUser(context.Context, string, string, bool) (identity.User, error)
 	UpdateUser(context.Context, int64, *bool, *bool) (identity.User, error)
 	ChangePassword(context.Context, int64, int64, string) (identity.SessionRotation, error)
