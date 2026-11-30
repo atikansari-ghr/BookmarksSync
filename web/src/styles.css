@@ -451,6 +451,34 @@ a.bm-title { color: var(--ink); text-underline-offset: 3px; }
 .wrap-anywhere { overflow-wrap: anywhere; }
 .tags-page .list-item .row input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--teal); flex: none; }
 
+/* ---- remembered account picker (sign-in) ---- */
+.remembered-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.remembered-item { display: flex; align-items: stretch; gap: 8px; }
+.remembered-account {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; text-align: left;
+  font: inherit; color: var(--ink); background: var(--glass-strong);
+  border: 1px solid rgba(15, 52, 76, 0.14); border-radius: 14px; padding: 12px 14px; min-height: 64px; cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.remembered-account:hover:not(:disabled) { border-color: var(--teal); box-shadow: 0 6px 18px rgba(15, 118, 110, 0.14); }
+.remembered-account:focus-visible, .remembered-forget:focus-visible { outline: 3px solid var(--teal-bright); outline-offset: 2px; }
+.remembered-account:disabled, .remembered-forget:disabled { opacity: 0.6; cursor: not-allowed; }
+.remembered-avatar {
+  flex: none; width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center;
+  font-weight: 750; letter-spacing: 0.02em; color: #fff; background: linear-gradient(135deg, var(--teal), #155e75);
+}
+.remembered-names { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.remembered-name, .remembered-login { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.remembered-name { font-weight: 700; }
+.remembered-login { color: var(--muted); font-size: 0.9rem; }
+.remembered-method { flex: none; color: var(--muted); font-size: 0.85rem; font-weight: 600; }
+.remembered-forget {
+  flex: none; width: 44px; border-radius: 12px; border: 1px solid var(--line); background: transparent;
+  color: var(--ink-soft); font-size: 1.4rem; line-height: 1; cursor: pointer;
+}
+.remembered-forget:hover:not(:disabled) { color: var(--danger); border-color: var(--danger); }
+@media (max-width: 420px) { .remembered-method { display: none; } }
+
 /* Invitation and enrollment */
 .enroll-explainer { background: var(--sky); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; color: var(--ink-soft); }
 .invite-summary { display: grid; gap: 8px; margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--glass-strong); }

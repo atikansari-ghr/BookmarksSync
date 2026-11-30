@@ -124,6 +124,19 @@ components:
         flowId: {type: string}
         options: {$ref: '#/components/schemas/OpenObject'}
         expiresAt: {type: string, format: date-time}
+    PasskeyLoginBeginRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        accountHint: {type: string, description: 'Opaque base64url hint of a remembered account.'}
+    RememberedAccount:
+      type: object
+      required: [accountHint, username, fullName, hasPasskey]
+      properties:
+        accountHint: {type: string}
+        username: {type: string}
+        fullName: {type: string}
+        hasPasskey: {type: boolean}
     Passkey:
       type: object
       required: [id, name, createdAt, lastUsedAt, backupEligible, backupState, cloneWarning, transports]
@@ -1478,8 +1491,9 @@ paths:
   /auth/totp/confirm: {post: {operationId: confirmTotpEnrollment, security: [{sessionCookie: []}], x-recent-auth: true, requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/TOTPCodeRequest'}}}, required: true}, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/RecoveryCodesResponse'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Confirm TOTP Enrollment}}
   /auth/totp/disable: {post: {operationId: disableTotp, security: [{sessionCookie: []}], x-recent-auth: true, requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/TOTPProofRequest'}}}, required: true}, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/CSRFResponse'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Disable TOTP}}
   /auth/recovery-codes: {post: {operationId: regenerateRecoveryCodes, security: [{sessionCookie: []}], x-recent-auth: true, requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/TOTPCodeRequest'}}}, required: true}, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/RecoveryCodesResponse'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Regenerate Recovery Codes}}
-  /auth/passkey/login/begin: {post: {operationId: beginPasskeyLogin, security: [], responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/Ceremony'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Begin Passkey Login}}
+  /auth/passkey/login/begin: {post: {operationId: beginPasskeyLogin, security: [], description: 'Starts a passkey sign-in. The optional accountHint (from a remembered account on this browser) makes the sign-in succeed only with that account''s passkey; the response is the same whatever the hint names.', requestBody: {required: false, content: {application/json: {schema: {$ref: '#/components/schemas/PasskeyLoginBeginRequest'}}}}, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/Ceremony'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Begin Passkey Login}}
   /auth/passkey/login/finish: {post: {operationId: finishPasskeyLogin, security: [], requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/CeremonyRequest'}}}, required: true}, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/AuthState'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Finish Passkey Login}}
+  /auth/remembered-account: {get: {operationId: getRememberedAccount, security: [{sessionCookie: []}], description: 'Display data the browser may keep when the user ticks Remember this account on this browser. The accountHint is the opaque WebAuthn user handle, never the account ID. Restricted enrollment sessions are refused.', responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/RememberedAccount'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Get Remembered Account Data}}
   /auth/passkeys: {get: {operationId: listPasskeys, security: [{sessionCookie: []}], responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/PasskeyList'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: List Passkeys}}
   /auth/passkeys/register/begin: {post: {operationId: beginPasskeyRegistration, security: [{sessionCookie: []}], x-recent-auth: true, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/Ceremony'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Begin Passkey Registration}}
   /auth/passkeys/register/finish: {post: {operationId: finishPasskeyRegistration, security: [{sessionCookie: []}], x-recent-auth: true, requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/PasskeyRegistrationFinishRequest'}}}, required: true}, responses: {"201": {content: {application/json: {schema: {$ref: '#/components/schemas/PasskeyCreated'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Finish Passkey Registration}}
