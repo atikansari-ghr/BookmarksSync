@@ -109,7 +109,8 @@ var adminGroups = map[string][]adminCmd{
 			setup: func(fs *flag.FlagSet, o *cmdOpts) { fs.StringVar(&o.owner, "owner", "", "") }, run: shareList},
 	},
 	"network": {
-		{name: "reset-geo", summary: "restore the default country access policy (allow Saudi Arabia and India)", setup: func(fs *flag.FlagSet, o *cmdOpts) {}, run: networkResetGeo},
+		{name: "reset-geo", summary: "restore the default access policy (geographic filtering on, allow Saudi Arabia and India, deny unknown, no IP rules or allowances) and cancel any change waiting for confirmation", setup: func(fs *flag.FlagSet, o *cmdOpts) {}, run: networkResetGeo},
+		{name: "policy", summary: "show the access policy the server enforces now and any change waiting for confirmation", setup: func(fs *flag.FlagSet, o *cmdOpts) {}, run: networkShowPolicy},
 		{name: "validate-geo", summary: "validate a GeoIP Country database and print its build time",
 			flags: "  --file PATH   path to an MMDB Country database\n",
 			setup: func(fs *flag.FlagSet, o *cmdOpts) { fs.StringVar(&o.geoFile, "file", "", "") }, run: networkValidateGeo},
@@ -267,17 +268,67 @@ func userCreate(e *adminEnv, _ *flag.FlagSet) error {
 	return nil
 }
 
+func networkPolicyStore(e *adminEnv) *network.PolicyStore {
+	return network.NewPolicyStore(e.db.SQL(), func(ctx context.Context) (network.Policy, error) {
+		settings, err := e.ids.SystemSettings(ctx)
+		if err != nil {
+			return network.Policy{}, err
+		}
+		return network.PolicyFromSettings(settings)
+	})
+}
+
 func networkResetGeo(e *adminEnv, _ *flag.FlagSet) error {
 	mode, countries := "allow", "IN,SA"
+	// Keep the earlier settings consistent for older builds after a downgrade.
 	if _, err := e.ids.UpdateSystemSettings(e.ctx, map[string]*string{
 		network.SettingGeoMode: &mode, network.SettingGeoCountries: &countries,
 	}); err != nil {
 		return err
 	}
+	rev, err := networkPolicyStore(e).Reset(e.ctx)
+	if err != nil {
+		return err
+	}
 	if err := e.ids.RecordSystemActivity(e.ctx, "system_settings_updated", "system", 0); err != nil {
 		return err
 	}
-	fmt.Fprintln(e.stdout, "country access policy reset to allow IN,SA")
+	fmt.Fprintf(e.stdout, "country access policy reset to allow IN,SA (revision %d); unknown locations denied, IP rules and temporary allowances cleared\n", rev.ID)
+	return nil
+}
+
+func networkShowPolicy(e *adminEnv, _ *flag.FlagSet) error {
+	store := networkPolicyStore(e)
+	if _, err := store.ExpirePending(e.ctx); err != nil {
+		return err
+	}
+	st, err := store.State(e.ctx)
+	if err != nil {
+		return err
+	}
+	print := func(label string, r network.Revision) {
+		p := r.Policy
+		countries := strings.Join(p.Countries, ",")
+		if countries == "" {
+			countries = "(none)"
+		}
+		fmt.Fprintf(e.stdout, "%s revision %d (%s, %s)\n", label, r.ID, r.Kind, r.CreatedAt.Format(time.RFC3339))
+		fmt.Fprintf(e.stdout, "  geographic filtering: %t\n  country rule: %s %s\n  unknown locations: %s\n", p.GeoEnabled, p.Mode, countries, p.UnknownCountry)
+		blocks, trusts := 0, 0
+		for _, rule := range p.Rules {
+			if rule.Action == network.RuleBlock {
+				blocks++
+			} else {
+				trusts++
+			}
+		}
+		fmt.Fprintf(e.stdout, "  IP rules: %d block, %d trust\n  temporary allowances: %d\n  display time zone: %s\n", blocks, trusts, len(p.Allowances), p.TimeZone)
+	}
+	print("confirmed", st.Confirmed)
+	if st.Pending != nil {
+		print("pending", *st.Pending)
+		fmt.Fprintf(e.stdout, "  enforced now; rolled back at %s unless confirmed\n", st.Pending.ConfirmBy.Format(time.RFC3339))
+	}
 	return nil
 }
 

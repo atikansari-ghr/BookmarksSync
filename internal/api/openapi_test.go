@@ -235,7 +235,7 @@ func TestOpenAPIOperationsDocumentSuccessContracts(t *testing.T) {
 		"updateBookmark": true, "createFolder": true, "updateFolder": true,
 		"reorderFolderChildren": true, "grantShare": true, "updateShare": true,
 		"adminCreateUser": true, "adminUpdateUser": true, "reauthenticate": true,
-		"adminPatchSettings": true, "adminUpdateNetworkAccess": true, "adminPatchUserSettings": true,
+		"adminPatchSettings": true, "adminApplyNetworkPolicy": true, "adminPreviewNetworkPolicy": true, "adminUndoNetworkPolicy": true, "adminPatchUserSettings": true,
 		"completeSecondFactorLogin": true, "confirmTotpEnrollment": true,
 		"disableTotp": true, "regenerateRecoveryCodes": true,
 		"finishPasskeyLogin": true, "finishPasskeyRegistration": true,
@@ -309,7 +309,7 @@ func TestOpenAPIOperationsDocumentSuccessContracts(t *testing.T) {
 		"post /admin/users/{id}/factor-reset":        {"204"},
 		"get /admin/users/{id}/connections":          {"200"},
 		"delete /admin/users/{id}/connections/{cid}": {"204"}, "get /admin/system": {"200"}, "get /admin/health": {"200"}, "get /admin/updates": {"200"}, "post /admin/updates/approve": {"202"}, "get /admin/activity": {"200"},
-		"get /admin/settings": {"200"}, "patch /admin/settings": {"200"}, "get /admin/network-access": {"200"}, "patch /admin/network-access": {"200"}, "post /admin/settings/assets": {"201"},
+		"get /admin/settings": {"200"}, "patch /admin/settings": {"200"}, "get /admin/network-access": {"200"}, "post /admin/settings/assets": {"201"},
 		"get /admin/users/{id}/settings": {"200"}, "patch /admin/users/{id}/settings": {"200"},
 		"get /admin/backups": {"200"}, "put /admin/backups/schedule": {"200"},
 		"post /admin/backups/destinations": {"201"}, "put /admin/backups/destinations/{id}": {"200"},
@@ -328,6 +328,9 @@ func TestOpenAPIOperationsDocumentSuccessContracts(t *testing.T) {
 		"post /admin/users/{id}/temporary-password": {"200"},
 		"post /admin/users/{id}/invitation":         {"200"}, "delete /admin/users/{id}/invitation": {"204"},
 		"patch /admin/users/{id}/profile": {"200"},
+		"get /admin/network-policy":       {"200"}, "post /admin/network-policy": {"202"}, "post /admin/network-policy/preview": {"200"},
+		"post /admin/network-policy/undo": {"202"}, "post /admin/network-policy/{id}/confirm": {"200"}, "post /admin/network-policy/{id}/cancel": {"200"},
+		"get /admin/network-policy/revisions": {"200"},
 	}
 	seenBodies := map[string]bool{}
 	for path, methods := range spec.Paths {

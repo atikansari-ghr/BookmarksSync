@@ -745,13 +745,71 @@ components:
         geoDatabaseAvailable: {type: boolean}
         geoDatabaseBuildTime: {type: [string, 'null'], format: date-time}
         trustedProxyCount: {type: integer, minimum: 0}
-    NetworkAccessPolicyPatch:
+    AccessPolicyRule:
       type: object
-      required: [mode, countries]
-      additionalProperties: false
+      required: [action, cidr]
       properties:
+        action: {type: string, enum: [block, trust], description: Block rules win over every allowance. Trust rules bypass country rules only.}
+        cidr: {type: string, description: IPv4/IPv6 address or CIDR range. A bare address is stored as /32 or /128.}
+        description: {type: string, maxLength: 200}
+        expiresAt: {type: [string, 'null'], description: 'Optional expiry, RFC 3339 or YYYY-MM-DDTHH:MM in the policy time zone. Returned in UTC.'}
+        expiresLocal: {type: string, readOnly: true}
+        active: {type: boolean, readOnly: true}
+    CountryAllowance:
+      type: object
+      required: [country, start, end, reason]
+      properties:
+        country: {type: string, pattern: '^[A-Za-z]{2}$'}
+        start: {type: string, description: 'Inclusive start, RFC 3339 or YYYY-MM-DDTHH:MM in the policy time zone. Returned in UTC.'}
+        end: {type: string, description: Exclusive end. At most one year after start.}
+        reason: {type: string, minLength: 1, maxLength: 200}
+        startLocal: {type: string, readOnly: true}
+        endLocal: {type: string, readOnly: true}
+        status: {type: string, enum: [scheduled, active, expired], readOnly: true}
+    AccessPolicy:
+      type: object
+      required: [geoEnabled, mode, countries, unknownCountry]
+      properties:
+        geoEnabled: {type: boolean, description: When false, country rules are skipped. Block rules, sign-in and rate limits still apply.}
         mode: {type: string, enum: [allow, block]}
         countries: {type: array, items: {type: string, pattern: '^[A-Za-z]{2}$'}}
+        unknownCountry: {type: string, enum: [deny, allow], description: Applies when the database is unavailable or has no country for the address.}
+        allowances: {type: array, maxItems: 100, items: {$ref: '#/components/schemas/CountryAllowance'}}
+        rules: {type: array, maxItems: 500, items: {$ref: '#/components/schemas/AccessPolicyRule'}}
+        timeZone: {type: string, description: IANA zone used to show and enter times. Defaults to Asia/Riyadh.}
+    AccessDecision:
+      type: object
+      required: [allowed, reason]
+      properties:
+        allowed: {type: boolean}
+        reason: {type: string, enum: [client_address_unresolved, blocked_rule, management_network, trusted_rule, geo_disabled, unknown_country_denied, unknown_country_allowed, temporary_allowance, country_allowed, country_denied]}
+        country: {type: string}
+        rule: {type: string}
+    AccessPolicyRevision:
+      type: object
+      required: [id, state, kind, createdAt]
+      properties:
+        id: {type: integer, format: int64}
+        state: {type: string, enum: [pending, confirmed, rolled_back, canceled]}
+        kind: {type: string, enum: [migrated, apply, undo, reset]}
+        actorId: {type: integer, format: int64}
+        createdAt: {type: string, format: date-time}
+        confirmBy: {type: string, format: date-time}
+        resolvedAt: {type: string, format: date-time}
+        resolvedBy: {type: integer, format: int64}
+    AccessPolicyState:
+      type: object
+      required: [version, confirmed, policy, pending, database, hostSettings, connection, confirmWindowSeconds, serverTime]
+      properties:
+        version: {type: integer, format: int64, description: Confirmed revision id; send it back as baseVersion.}
+        confirmed: {$ref: '#/components/schemas/AccessPolicyRevision'}
+        policy: {$ref: '#/components/schemas/AccessPolicy'}
+        pending: {type: [object, 'null'], description: 'The applied change waiting for confirmation, enforced now, with policy and secondsLeft.'}
+        database: {type: object, properties: {available: {type: boolean}, buildTime: {type: [string, 'null'], format: date-time}, edition: {type: string}}}
+        hostSettings: {type: object, description: Read-only environment settings. Ranges are never returned., properties: {source: {type: string}, trustedProxyCount: {type: integer}, managementNetworkCount: {type: integer}, youAreInManagement: {type: boolean}}}
+        connection: {type: object, properties: {ip: {type: string}, viaTrustedProxy: {type: boolean}, decision: {$ref: '#/components/schemas/AccessDecision'}}}
+        confirmWindowSeconds: {type: integer}
+        serverTime: {type: string, format: date-time}
     PublicPresentation:
       type: object
       required: [appTitle, signinTitle, tagline, supportingLine, loginLayout, primaryColor, accentColor, backgroundColor, version, copyright]
@@ -1635,8 +1693,20 @@ paths:
     get: {operationId: adminGetSettings, security: [{sessionCookie: []}], x-admin-required: true, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/SystemSettingsResponse'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Get System Settings}
     patch: {operationId: adminPatchSettings, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/SettingsPatchRequest'}}}, required: true}, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/SystemSettingsResponse'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Update System Settings}
   /admin/network-access:
-    get: {operationId: adminGetNetworkAccess, security: [{sessionCookie: []}], x-admin-required: true, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/NetworkAccessPolicy'}}}, description: Network access policy and sanitized database status.}, default: {$ref: '#/components/responses/Error'}}, summary: Get Network Access Policy}
-    patch: {operationId: adminUpdateNetworkAccess, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/NetworkAccessPolicyPatch'}}}, required: true}, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/NetworkAccessPolicy'}}}, description: Updated policy.}, default: {$ref: '#/components/responses/Error'}}, summary: Update Network Access Policy}
+    get: {operationId: adminGetNetworkAccess, security: [{sessionCookie: []}], x-admin-required: true, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/NetworkAccessPolicy'}}}, description: Read-only summary of the effective country policy and sanitized database status. Changes use /admin/network-policy.}, default: {$ref: '#/components/responses/Error'}}, summary: Get Network Access Policy}
+  /admin/network-policy:
+    get: {operationId: adminGetNetworkPolicy, security: [{sessionCookie: []}], x-admin-required: true, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/AccessPolicyState'}}}, description: Confirmed and pending policy, database status, read-only host settings and your current connection's decision.}, default: {$ref: '#/components/responses/Error'}}, summary: Get Access Policy}
+    post: {operationId: adminApplyNetworkPolicy, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, requestBody: {content: {application/json: {schema: {type: object, required: [baseVersion, policy], additionalProperties: false, properties: {baseVersion: {type: integer, format: int64}, policy: {$ref: '#/components/schemas/AccessPolicy'}, acceptLockoutRisk: {type: boolean}}}}}, required: true}, responses: {"202": {content: {application/json: {schema: {$ref: '#/components/schemas/AccessPolicyState'}}}, description: Applied as a pending change. It is enforced at once and rolled back automatically unless confirmed within the confirmation window. 409 policy_conflict (stale baseVersion), policy_pending or lockout_risk.}, default: {$ref: '#/components/responses/Error'}}, summary: Apply Access Policy}
+  /admin/network-policy/preview:
+    post: {operationId: adminPreviewNetworkPolicy, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, requestBody: {content: {application/json: {schema: {type: object, required: [policy], additionalProperties: false, properties: {policy: {$ref: '#/components/schemas/AccessPolicy'}, testAddress: {type: string}}}}}, required: true}, responses: {"200": {content: {application/json: {schema: {type: object, properties: {you: {type: object}, test: {type: object}, warnings: {type: array, items: {type: string}}, policy: {$ref: '#/components/schemas/AccessPolicy'}}}}}, description: Current and proposed decisions for your connection and an optional test address, with lockout warnings. Nothing is stored.}, default: {$ref: '#/components/responses/Error'}}, summary: Preview Access Policy}
+  /admin/network-policy/undo:
+    post: {operationId: adminUndoNetworkPolicy, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, requestBody: {content: {application/json: {schema: {type: object, required: [baseVersion], additionalProperties: false, properties: {baseVersion: {type: integer, format: int64}}}}}, required: true}, responses: {"202": {content: {application/json: {schema: {$ref: '#/components/schemas/AccessPolicyState'}}}, description: The previously confirmed policy applied again as a new pending revision; history is never rewritten.}, default: {$ref: '#/components/responses/Error'}}, summary: Undo Last Access Policy Change}
+  /admin/network-policy/{id}/confirm:
+    post: {operationId: adminConfirmNetworkPolicy, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, parameters: [{name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}], responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/AccessPolicyState'}}}, description: Pending change made permanent. The confirming request must itself pass the new policy.}, default: {$ref: '#/components/responses/Error'}}, summary: Confirm Access Policy Change}
+  /admin/network-policy/{id}/cancel:
+    post: {operationId: adminCancelNetworkPolicy, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, parameters: [{name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}], responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/AccessPolicyState'}}}, description: Pending change discarded; the confirmed policy applies again.}, default: {$ref: '#/components/responses/Error'}}, summary: Cancel Access Policy Change}
+  /admin/network-policy/revisions:
+    get: {operationId: adminListNetworkPolicyRevisions, security: [{sessionCookie: []}], x-admin-required: true, parameters: [{name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 200}}], responses: {"200": {content: {application/json: {schema: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/AccessPolicyRevision'}}}}}}, description: Policy revisions, newest first.}, default: {$ref: '#/components/responses/Error'}}, summary: List Access Policy Revisions}
   /admin/settings/assets:
     post: {operationId: adminUploadBrandingAsset, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, requestBody: {content: {multipart/form-data: {schema: {type: object, required: [kind, asset], properties: {kind: {type: string, enum: [logo, background]}, asset: {type: string, format: binary}}}}}, required: true}, responses: {"201": {content: {application/json: {schema: {$ref: '#/components/schemas/BrandingAssetUpload'}}}, description: Image stored as a private, randomly named file.}, default: {$ref: '#/components/responses/Error'}}, summary: Upload Login Branding Asset}
   /admin/users/{id}/settings:
