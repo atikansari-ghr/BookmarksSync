@@ -1,17 +1,32 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ApiError, type SessionState } from '../api'
+import type { WorkspaceKind } from '../appearance'
 import { useApp } from '../context'
+import { ADMIN_NAV, BOOKMARKS_NAV, workspaceOf, type NavKey } from '../shell/nav'
 import { Footer } from './common'
 import { BookmarkLogo } from './icons'
 
 /**
- * The signed-in workspace frame: session bootstrap (a signed-out visitor is sent to
- * sign-in before any data request is made), workspace navigation, and the footer.
+ * The signed-in frame for both workspaces (spec section 4): My Bookmarks and
+ * Administration each get their own navigation, and only administrators see the
+ * switch between them. The frame bootstraps the session (a signed-out visitor is
+ * sent to sign-in, keeping the page as a deep link) and remembers an
+ * administrator's last workspace. Hiding navigation is not access control: every
+ * administration request is authorized by the server.
  */
-export function Workspace({ current, title, subtitle, children }: { current: 'dashboard' | 'bookmarks' | 'tags' | 'shortcuts' | 'duplicates' | 'admin'; title: string; subtitle: string; children: ReactNode }) {
-  const { client, navigate, session, setSession } = useApp()
+export function Workspace({ current, title, subtitle, actions, children }: {
+  current: NavKey
+  title: string
+  subtitle: string
+  actions?: ReactNode
+  children: ReactNode
+}) {
+  const { client, navigate, session, setSession, lastWorkspace, setLastWorkspace } = useApp()
   const [ready, setReady] = useState(session !== null)
   const [failed, setFailed] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuButton = useRef<HTMLButtonElement>(null)
+  const workspace = workspaceOf(current)
 
   useEffect(() => {
     if (session) return
@@ -27,7 +42,8 @@ export function Workspace({ current, title, subtitle, children }: { current: 'da
         if (!live) return
         if (err instanceof ApiError && err.status === 401) {
           setSession(null)
-          navigate('/auth/login', { replace: true })
+          const here = window.location.pathname + window.location.search
+          navigate('/auth/login?next=' + encodeURIComponent(here), { replace: true })
         } else setFailed(true)
       })
     return () => {
@@ -36,6 +52,27 @@ export function Workspace({ current, title, subtitle, children }: { current: 'da
     // Check the server session once, on a fresh page load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Remember an administrator's workspace once their settings are known.
+  const isAdmin = session?.user.isAdmin === true
+  useEffect(() => {
+    if (!isAdmin || lastWorkspace === undefined || lastWorkspace === workspace) return
+    setLastWorkspace(workspace)
+    void client.request('PATCH', '/api/v1/me/settings', { 'ui.last-workspace': workspace }, { reauth: false }).catch(() => undefined)
+  }, [client, isAdmin, lastWorkspace, workspace, setLastWorkspace])
+
+  // Close the phone menu with Escape and return focus to its button.
+  useEffect(() => {
+    if (!menuOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMenuOpen(false)
+        menuButton.current?.focus()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [menuOpen])
 
   async function signOut() {
     try {
@@ -51,57 +88,159 @@ export function Workspace({ current, title, subtitle, children }: { current: 'da
   const go = (to: string) => (e: React.MouseEvent) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
     e.preventDefault()
+    setMenuOpen(false)
     navigate(to)
   }
 
   if (!ready || !session) {
     return (
-      <div className="workspace">
-        <main className="ws-main">
+      <div className="shell" data-workspace={workspace}>
+        <main className="ws-main shell-loading">
           {failed ? (
             <p className="error" role="alert">Your session could not be checked. Reload the page to try again.</p>
           ) : (
-            <p className="muted" aria-busy="true">Loading your bookmarks…</p>
+            <p className="muted" aria-busy="true">{workspace === 'admin' ? 'Loading administration…' : 'Loading your bookmarks…'}</p>
           )}
         </main>
       </div>
     )
   }
 
-  const link = (to: string, key: typeof current | null, label: string) => (
-    <a href={to} onClick={go(to)} aria-current={key === current ? 'page' : undefined} className={key === current ? 'ws-link active' : 'ws-link'}>{label}</a>
-  )
+  const denied = workspace === 'admin' && !session.user.isAdmin
+  const groups = workspace === 'admin' && !denied ? ADMIN_NAV : BOOKMARKS_NAV
 
   return (
-    <div className="workspace">
+    <div className={menuOpen ? 'shell menu-open' : 'shell'} data-workspace={denied ? 'bookmarks' : workspace}>
       <a className="skip-link" href="#ws-content">Skip to content</a>
-      <aside className="ws-side glass">
-        <p className="brand small">
-          <BookmarkLogo size={26} />
-          <span className="brand-name">BookmarksSync</span>
-        </p>
-        <nav aria-label="Workspace">
-          {link('/dashboard', 'dashboard', 'Dashboard')}
-          {link('/bookmarks', 'bookmarks', 'My Bookmarks')}
-          {link('/tags', 'tags', 'Tags')}
-          {link('/shortcuts', 'shortcuts', 'Shortcuts')}
-          {link('/duplicates', 'duplicates', 'Duplicates')}
-          {link('/auth/security', null, 'Account security')}
-          {session.user.isAdmin && link('/admin', 'admin', 'Administration')}
-        </nav>
-        <div className="ws-user">
-          <p className="small muted">Signed in as <strong>{session.user.username}</strong></p>
-          <button type="button" className="btn ghost small" onClick={signOut}>Sign out</button>
+      <aside className="shell-side surface">
+        <div className="shell-brand-row">
+          <p className="brand small">
+            <BookmarkLogo size={26} />
+            <span className="brand-name">BookmarksSync</span>
+          </p>
+          <button
+            ref={menuButton}
+            type="button"
+            className="btn ghost small shell-menu-button"
+            aria-expanded={menuOpen}
+            aria-controls="shell-nav"
+            onClick={() => setMenuOpen((v) => !v)}
+          >
+            {menuOpen ? 'Close menu' : 'Menu'}
+          </button>
+        </div>
+        <div className="shell-drawer" id="shell-nav">
+          {session.user.isAdmin && <WorkspaceSwitch current={workspace} go={go} />}
+          <nav aria-label={workspace === 'admin' && !denied ? 'Administration' : 'Workspace'} className="shell-nav">
+            {groups.map((g) => (
+              <div className="nav-group" key={g.label}>
+                {groups.length > 1 && <p className="nav-group-label">{g.label}</p>}
+                {g.items.map((item) => (
+                  <a
+                    key={item.key}
+                    href={item.to}
+                    onClick={go(item.to)}
+                    aria-current={item.key === current ? 'page' : undefined}
+                    className={item.key === current ? 'ws-link active' : 'ws-link'}
+                  >
+                    {item.label}
+                  </a>
+                ))}
+              </div>
+            ))}
+          </nav>
+          <div className="ws-user">
+            <p className="small muted">Signed in as <strong>{session.user.username}</strong>{session.user.isAdmin && <span className="role-badge">Admin</span>}</p>
+            <button type="button" className="btn ghost small" onClick={signOut}>Sign out</button>
+          </div>
         </div>
       </aside>
       <div className="ws-body">
         <header className="ws-head">
-          <h1>{title}</h1>
-          <p className="muted">{subtitle}</p>
+          <div className="ws-head-text">
+            <p className="ws-eyebrow">{workspace === 'admin' && !denied ? 'Administration' : 'My Bookmarks'}</p>
+            <h1>{denied ? 'Administrators only' : title}</h1>
+            <p className="muted">{denied ? 'Your account does not have administration access.' : subtitle}</p>
+          </div>
+          {!denied && actions && <div className="ws-head-actions">{actions}</div>}
         </header>
-        <main id="ws-content" className="ws-main" tabIndex={-1}>{children}</main>
+        <main id="ws-content" className="ws-main" tabIndex={-1}>
+          {denied ? (
+            <section className="ws-card surface" role="alert">
+              <p>Administration is only available to administrator accounts.</p>
+              <p><a href="/dashboard" onClick={go('/dashboard')}>Go to My Bookmarks</a></p>
+            </section>
+          ) : children}
+        </main>
         <Footer />
       </div>
     </div>
   )
+}
+
+function WorkspaceSwitch({ current, go }: { current: WorkspaceKind; go: (to: string) => (e: React.MouseEvent) => void }) {
+  return (
+    <nav className="workspace-switch" aria-label="Switch workspace">
+      <a href="/dashboard" onClick={go('/dashboard')} aria-current={current === 'bookmarks' ? 'page' : undefined}>My Bookmarks</a>
+      <a href="/admin" onClick={go('/admin')} aria-current={current === 'admin' ? 'page' : undefined}>Administration</a>
+    </nav>
+  )
+}
+
+/** A titled card, the common building block of both workspaces. */
+export function Panel({ title, intro, actions, children, id }: { title: string; intro?: ReactNode; actions?: ReactNode; children: ReactNode; id?: string }) {
+  const hid = id ?? `panel-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
+  return (
+    <section className="ws-card surface ws-panel" aria-labelledby={hid}>
+      <div className="panel-head">
+        <div>
+          <h2 id={hid}>{title}</h2>
+          {intro && <p className="muted small">{intro}</p>}
+        </div>
+        {actions && <div className="panel-actions">{actions}</div>}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+/** Accessible grouped tabs for long settings screens. */
+export function Tabs<T extends string>({ label, tabs, value, onChange }: { label: string; tabs: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
+  const refs = useRef<(HTMLButtonElement | null)[]>([])
+  function onKey(e: React.KeyboardEvent, i: number) {
+    let n = -1
+    if (e.key === 'ArrowRight') n = (i + 1) % tabs.length
+    else if (e.key === 'ArrowLeft') n = (i - 1 + tabs.length) % tabs.length
+    else if (e.key === 'Home') n = 0
+    else if (e.key === 'End') n = tabs.length - 1
+    if (n < 0) return
+    e.preventDefault()
+    onChange(tabs[n].value)
+    refs.current[n]?.focus()
+  }
+  return (
+    <div className="tabs" role="tablist" aria-label={label}>
+      {tabs.map((t, i) => (
+        <button
+          key={t.value}
+          ref={(el) => { refs.current[i] = el }}
+          type="button"
+          role="tab"
+          id={`tab-${t.value}`}
+          aria-selected={t.value === value}
+          aria-controls={`tabpanel-${t.value}`}
+          tabIndex={t.value === value ? 0 : -1}
+          className={t.value === value ? 'tab active' : 'tab'}
+          onClick={() => onChange(t.value)}
+          onKeyDown={(e) => onKey(e, i)}
+        >
+          {t.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export function TabPanel({ value, children }: { value: string; children: ReactNode }) {
+  return <div role="tabpanel" id={`tabpanel-${value}`} aria-labelledby={`tab-${value}`} className="tab-panel">{children}</div>
 }

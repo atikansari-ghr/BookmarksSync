@@ -10,8 +10,12 @@ import { AdminPage } from './pages/AdminPage'
 import { LoginPage } from './pages/LoginPage'
 import { OidcComplete } from './pages/OidcComplete'
 import { OrganizerPage } from './pages/OrganizerPage'
-import { SecurityPage } from './pages/SecurityPage'
 import { ConnectPage } from './pages/ConnectPage'
+import { applyAppearance, appearanceFromSettings, DEFAULT_APPEARANCE, type Appearance } from './appearance'
+import { FavoritesPage, LinkChecksPage, SharedPage } from './pages/OrganizerPage'
+import { TrashPage } from './pages/TrashPage'
+import { ConnectionsPage } from './pages/ConnectionsPage'
+import { AccountPage } from './pages/SecurityPage'
 
 function currentPath() {
   return window.location.pathname.replace(/\/+$/, '') || '/'
@@ -30,7 +34,8 @@ export function App() {
   const [path, setPath] = useState(currentPath)
   const [notice, setNotice] = useState('')
   const [session, setSession] = useState<SessionState | null>(null)
-  const [theme, setTheme] = useState<AppContextValue['theme']>({ name: 'ocean-glass', scheme: 'light', reducedTransparency: false })
+  const [appearance, setAppearanceState] = useState<Appearance>(DEFAULT_APPEARANCE)
+  const [lastWorkspace, setLastWorkspace] = useState<string | undefined>(undefined)
   const [presentation, setPresentation] = useState<PublicPresentation>(defaultPresentation)
   const themeTouched = useRef(false)
   const themeOwner = useRef<number | null>(null)
@@ -64,7 +69,8 @@ export function App() {
       if (!s) {
         themeTouched.current = false
         themeOwner.current = null
-        setTheme({ name: 'ocean-glass', scheme: 'light', reducedTransparency: false })
+        setAppearanceState(DEFAULT_APPEARANCE)
+        setLastWorkspace(undefined)
       }
       setSession(s)
     },
@@ -92,30 +98,23 @@ export function App() {
     let live = true
     void client.request<{ settings: Record<string, string> }>('GET', '/api/v1/me/settings', undefined, { reauth: false }).then(({ settings }) => {
       if (!live) return
+      setLastWorkspace(settings['ui.last-workspace'] ?? '')
       if (themeTouched.current) return
-      setTheme({
-        name: settings['ui.theme'] || 'ocean-glass',
-        scheme: settings['ui.color-scheme'] === 'dark' ? 'dark' : 'light',
-        reducedTransparency: settings['ui.reduced-transparency'] === 'true',
-      })
+      setAppearanceState(appearanceFromSettings(settings))
     }).catch(() => undefined)
     return () => { live = false }
   }, [client, session?.user.id])
 
-  const updateTheme = useCallback<AppContextValue['setTheme']>((v) => {
+  const setAppearance = useCallback<AppContextValue['setAppearance']>((v) => {
     themeTouched.current = true
-    setTheme(v)
+    setAppearanceState(v)
   }, [])
 
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme.name
-    document.documentElement.dataset.scheme = theme.scheme
-    document.documentElement.dataset.reducedTransparency = String(theme.reducedTransparency)
-  }, [theme])
+  useEffect(() => { applyAppearance(appearance) }, [appearance])
 
   const ctx: AppContextValue = useMemo(
-    () => ({ client, navigate, session, setSession: updateSession, leave: (url: string) => window.location.assign(url), theme, setTheme: updateTheme, presentation, setPresentation }),
-    [client, navigate, session, updateSession, theme, updateTheme, presentation],
+    () => ({ client, navigate, session, setSession: updateSession, leave: (url: string) => window.location.assign(url), appearance, setAppearance, lastWorkspace, setLastWorkspace, presentation, setPresentation }),
+    [client, navigate, session, updateSession, appearance, setAppearance, lastWorkspace, presentation],
   )
 
   let page
@@ -127,10 +126,33 @@ export function App() {
       page = <DashboardPage />
       break
     case '/admin':
-      page = <AdminPage />
+    case '/admin/users':
+    case '/admin/security':
+    case '/admin/activity':
+    case '/admin/notifications':
+    case '/admin/backups':
+    case '/admin/updates':
+    case '/admin/settings':
+      page = <AdminPage key={path} section={path.slice(7) || 'overview'} />
       break
     case '/auth/security':
-      page = <SecurityPage key={notice} initialNotice={notice} />
+    case '/account':
+      page = <AccountPage key={notice} initialNotice={notice} />
+      break
+    case '/favorites':
+      page = <FavoritesPage />
+      break
+    case '/shared':
+      page = <SharedPage />
+      break
+    case '/link-checks':
+      page = <LinkChecksPage />
+      break
+    case '/trash':
+      page = <TrashPage />
+      break
+    case '/connections':
+      page = <ConnectionsPage />
       break
     case '/auth/oidc/complete':
       page = <OidcComplete />

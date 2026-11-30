@@ -647,13 +647,14 @@ components:
       allOf:
         - {$ref: '#/components/schemas/User'}
         - type: object
-          required: [bookmarkCount, folderCount, storageBytes, connectionCount, themeDefault]
+          required: [bookmarkCount, folderCount, storageBytes, connectionCount, themeDefault, styleDefault]
           properties:
             bookmarkCount: {type: integer, minimum: 0}
             folderCount: {type: integer, minimum: 0}
             storageBytes: {type: integer, format: int64, minimum: 0}
             connectionCount: {type: integer, minimum: 0}
             themeDefault: {type: [string, 'null'], enum: [classic, ocean-glass, midnight-glass, warm-glass, null]}
+            styleDefault: {type: [string, 'null'], enum: [clean, glass, hybrid, null], description: "Administrator-set interface style default; null means the account uses its own choice or Hybrid."}
     AdminUserPage:
       type: object
       required: [users, page, limit, hasMore]
@@ -1114,7 +1115,7 @@ components:
     SettingsPatchRequest:
       type: object
       additionalProperties: {type: [string, 'null']}
-      description: "Whitelisted settings with string values; unknown keys are rejected. dashboard.layout is a validated JSON array (stored as a string) describing the total, recent, sync and duplicates widgets. ui.theme accepts classic, ocean-glass, midnight-glass or warm-glass; ui.color-scheme accepts light or dark; ui.reduced-transparency accepts true or false. linkcheck.exclusions is a JSON array (as a string) of at most 100 domains, IP addresses or CIDR ranges, for example '[\"example.com\", \"203.0.113.0/24\"]'; a domain also matches its subdomains. Exclusions only skip link checks and never allow a private destination."
+      description: "Whitelisted settings with string values; unknown keys are rejected. dashboard.layout is a validated JSON array (stored as a string) describing the total, recent, sync and duplicates widgets. ui.theme accepts classic, ocean-glass, midnight-glass or warm-glass; ui.color-scheme accepts light or dark; ui.reduced-transparency accepts true or false. ui.style accepts clean, glass or hybrid (Hybrid is used when unset); ui.accent accepts ocean, midnight, warm or slate; ui.reduced-motion accepts true or false; ui.last-workspace accepts admin or bookmarks and is deleted when an account loses the administrator role. Older ui.theme values are carried over to ui.style and ui.accent by a schema migration. linkcheck.exclusions is a JSON array (as a string) of at most 100 domains, IP addresses or CIDR ranges, for example '[\"example.com\", \"203.0.113.0/24\"]'; a domain also matches its subdomains. Exclusions only skip link checks and never allow a private destination."
     TokenCreateRequest:
       type: object
       required: [scopes]

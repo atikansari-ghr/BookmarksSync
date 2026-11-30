@@ -273,3 +273,34 @@ func TestPublicPresentationOnlyReturnsSafeBranding(t *testing.T) {
 		}
 	}
 }
+
+func TestAdminUserListReportsStyleDefaults(t *testing.T) {
+	e := newTEnv(t)
+	root := e.login(e.root)
+	if rec := e.do("PATCH", "/api/v1/admin/users/1/settings", map[string]any{"ui.style": "clean"}, root.mods()...); rec.Code != 200 {
+		t.Fatalf("style default = %d %s", rec.Code, rec.Body.String())
+	}
+	rec := e.do("GET", "/api/v1/admin/users", nil, root.mods()...)
+	if rec.Code != 200 {
+		t.Fatalf("users = %d %s", rec.Code, rec.Body.String())
+	}
+	found := false
+	for _, raw := range decode(t, rec)["users"].([]any) {
+		u := raw.(map[string]any)
+		if u["id"].(float64) == 1 {
+			found = true
+			if u["styleDefault"] != "clean" {
+				t.Fatalf("styleDefault = %v", u["styleDefault"])
+			}
+		} else if u["styleDefault"] != nil {
+			t.Fatalf("style default leaked to %v", u)
+		}
+	}
+	if !found {
+		t.Fatal("account 1 missing")
+	}
+	alice := e.login(e.alice)
+	if rec := e.do("PATCH", "/api/v1/me/settings", map[string]any{"ui.style": "glass", "ui.last-workspace": "bookmarks"}, alice.mods()...); rec.Code != 200 {
+		t.Fatalf("personal style = %d %s", rec.Code, rec.Body.String())
+	}
+}

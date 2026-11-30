@@ -47,7 +47,7 @@ export function LoginPage() {
       .then(async (s) => {
         if (!live) return
         setSession(s)
-        navigate(await signInDestination(), { replace: true })
+        navigate(await signInDestination(s.user), { replace: true })
       })
       .catch(() => {})
     client
@@ -85,7 +85,7 @@ export function LoginPage() {
         setPassword('')
         client.setCSRF(data.csrfToken)
         setSession(data as SessionState)
-        navigate(await signInDestination(), { replace: true })
+        navigate(await signInDestination((data as SessionState).user), { replace: true })
         return
       }
       const ra = Number(res.headers.get('Retry-After'))
@@ -109,7 +109,7 @@ export function LoginPage() {
       const cred = await navigator.credentials.get({ publicKey: requestOptions(begin.options.publicKey) })
       const state = await client.request<SessionState>('POST', '/api/v1/auth/passkey/login/finish', { flowId: begin.flowId, credential: assertionJSON(cred) }, { reauth: false })
       setSession(state)
-      navigate(await signInDestination(), { replace: true })
+      navigate(await signInDestination(state.user), { replace: true })
     } catch (err) {
       if (webauthnCancelled(err)) setError('Passkey sign-in was cancelled.')
       else if (err instanceof ApiError && err.status === 401) setError('That passkey could not sign you in.')

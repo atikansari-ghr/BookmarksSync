@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react'
 import type { Client, PublicPresentation, SessionState } from './api'
+import type { Appearance } from './appearance'
 
 export interface AppContextValue {
   client: Client
@@ -8,8 +9,13 @@ export interface AppContextValue {
   setSession: (s: SessionState | null) => void
   /** Leave the app for an external URL (identity provider). */
   leave: (url: string) => void
-  theme: { name: string; scheme: 'light' | 'dark'; reducedTransparency: boolean }
-  setTheme: (v: AppContextValue['theme']) => void
+  /** The signed-in person's saved interface style; Hybrid until loaded. */
+  appearance: Appearance
+  /** Shows a new appearance at once (saving is the caller's job). */
+  setAppearance: (v: Appearance) => void
+  /** An administrator's saved last workspace ("admin" or "bookmarks"), once loaded. */
+  lastWorkspace: string | undefined
+  setLastWorkspace: (v: string) => void
   presentation: PublicPresentation
   setPresentation: (v: PublicPresentation) => void
 }

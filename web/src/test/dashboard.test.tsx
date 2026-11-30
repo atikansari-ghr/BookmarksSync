@@ -54,12 +54,10 @@ describe('user dashboard', () => {
       'GET /api/v1/me/settings': () => settings,
     })
     render(<App />)
-    expect(await screen.findByLabelText('Theme')).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Reset widgets' })).toBeDisabled()
+    expect(await screen.findByRole('button', { name: 'Reset widgets' })).toBeDisabled()
     expect(screen.getByRole('checkbox', { name: 'Show Total Bookmarks' })).toBeDisabled()
     finishSettings({ status: 200, body: { settings: {} } })
-    await waitFor(() => expect(screen.getByLabelText('Theme')).toBeEnabled())
-    expect(screen.getByRole('button', { name: 'Reset widgets' })).toBeEnabled()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Reset widgets' })).toBeEnabled())
     expect(screen.getByRole('checkbox', { name: 'Show Total Bookmarks' })).toBeEnabled()
   })
 
@@ -73,66 +71,6 @@ describe('user dashboard', () => {
     fireEvent.resize(window)
     await waitFor(() => expect(grid).not.toHaveClass('mobile'))
     void server
-  })
-
-  it('saves the selected theme, color scheme, and transparency preference', async () => {
-    const server = mockServer(routes())
-    render(<App />)
-    await screen.findByRole('region', { name: 'Dashboard widgets' })
-    fireEvent.change(screen.getByLabelText('Theme'), { target: { value: 'warm-glass' } })
-    await waitFor(() => expect(document.documentElement.dataset.theme).toBe('warm-glass'))
-    fireEvent.change(screen.getByLabelText('Colors'), { target: { value: 'dark' } })
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Reduce transparency' }))
-    await waitFor(() => expect(document.documentElement.dataset.reducedTransparency).toBe('true'))
-    const changes = server.find('PATCH', '/api/v1/me/settings').map((c) => c.body as Record<string, string>)
-    expect(changes).toEqual([
-      { 'ui.theme': 'warm-glass' },
-      { 'ui.color-scheme': 'dark' },
-      { 'ui.reduced-transparency': 'true' },
-    ])
-  })
-
-  it('rolls back a theme that could not be saved and clears the error after a later success', async () => {
-    const server = mockServer(routes())
-    let writes = 0
-    server.set('PATCH /api/v1/me/settings', () => {
-      writes++
-      return writes === 1 ? err(500, 'save_failed') : { status: 200, body: { settings: {} } }
-    })
-    render(<App />)
-    await screen.findByRole('region', { name: 'Dashboard widgets' })
-    const theme = screen.getByLabelText('Theme')
-    fireEvent.change(theme, { target: { value: 'warm-glass' } })
-    await screen.findByRole('alert')
-    expect(theme).toHaveValue('ocean-glass')
-    expect(document.documentElement.dataset.theme).toBe('ocean-glass')
-    fireEvent.change(theme, { target: { value: 'midnight-glass' } })
-    await waitFor(() => expect(document.documentElement.dataset.theme).toBe('midnight-glass'))
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-  })
-
-  it('does not let an older failed theme save undo a newer successful choice', async () => {
-    let failFirst!: (reply: { status: number; body: unknown }) => void
-    let writes = 0
-    const server = mockServer({
-      ...routes(),
-      'PATCH /api/v1/me/settings': () => {
-        writes++
-        if (writes === 1) return new Promise<{ status: number; body: unknown }>((resolve) => { failFirst = resolve })
-        return { status: 200, body: { settings: {} } }
-      },
-    })
-    render(<App />)
-    await screen.findByRole('region', { name: 'Dashboard widgets' })
-    const theme = screen.getByLabelText('Theme')
-    fireEvent.change(theme, { target: { value: 'warm-glass' } })
-    fireEvent.change(theme, { target: { value: 'midnight-glass' } })
-    await waitFor(() => expect(server.find('PATCH', '/api/v1/me/settings')).toHaveLength(2))
-    await waitFor(() => expect(document.documentElement.dataset.theme).toBe('midnight-glass'))
-    failFirst({ status: 500, body: { error: { code: 'save_failed', message: 'save failed' } } })
-    await screen.findByRole('alert')
-    expect(theme).toHaveValue('midnight-glass')
-    expect(document.documentElement.dataset.theme).toBe('midnight-glass')
   })
 
   it('restores the previous widget order when saving a reorder fails', async () => {

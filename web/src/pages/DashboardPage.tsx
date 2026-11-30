@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ApiError } from '../api'
 import { Busy } from '../components/common'
 import { Workspace } from '../components/Workspace'
@@ -31,18 +31,32 @@ function parseLayout(raw?: string): Layout {
 }
 
 export function DashboardPage() {
-  return <Workspace current="dashboard" title="Dashboard" subtitle="A clear view of your bookmarks and sync activity."><Dashboard /></Workspace>
+  const { navigate } = useApp()
+  const open = (to: string) => (e: React.MouseEvent) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
+    e.preventDefault()
+    navigate(to)
+  }
+  return (
+    <Workspace
+      current="dashboard"
+      title="Dashboard"
+      subtitle="A clear view of your bookmarks and sync activity."
+      actions={<><a className="btn ghost small" href="/bookmarks" onClick={open('/bookmarks')}>Open bookmarks</a><a className="btn ghost small" href="/account" onClick={open('/account')}>Appearance</a></>}
+    >
+      <Dashboard />
+    </Workspace>
+  )
 }
 
 function Dashboard() {
-  const { client, navigate, theme, setTheme } = useApp()
+  const { client, navigate } = useApp()
   const [data, setData] = useState<Dashboard | null>(null)
   const [layout, setLayout] = useState(DEFAULT_LAYOUT)
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
   const [mobile, setMobile] = useState(window.innerWidth <= 560)
-  const themeChangeVersion = useRef(0)
 
   useEffect(() => {
     const resize = () => setMobile(window.innerWidth <= 560)
@@ -102,39 +116,9 @@ function Dashboard() {
       reorder(id, e.key === 'ArrowUp' ? -1 : 1)
     }
   }
-  async function chooseTheme(name: string) {
-    const previous = theme
-    const next = { ...theme, name }
-    const version = ++themeChangeVersion.current
-    setTheme(next)
-    if (!(await updateSetting('ui.theme', name)) && themeChangeVersion.current === version) setTheme(previous)
-  }
-  async function chooseScheme(scheme: 'light' | 'dark') {
-    const previous = theme
-    const next = { ...theme, scheme }
-    const version = ++themeChangeVersion.current
-    setTheme(next)
-    if (!(await updateSetting('ui.color-scheme', scheme)) && themeChangeVersion.current === version) setTheme(previous)
-  }
-  async function chooseTransparency(reducedTransparency: boolean) {
-    const previous = theme
-    const next = { ...theme, reducedTransparency }
-    const version = ++themeChangeVersion.current
-    setTheme(next)
-    if (!(await updateSetting('ui.reduced-transparency', String(reducedTransparency))) && themeChangeVersion.current === version) setTheme(previous)
-  }
-
   return <>
     {error && <p className="error" role="alert">{error}</p>}
     {saved && <p className="success" role="status">Preferences saved.</p>}
-    <section className="ws-card glass dashboard-preferences" aria-label="Dashboard preferences">
-      <div><h2>Appearance</h2><p className="muted small">Choose a look and adjust how much glass effect you see.</p></div>
-      <label className="field"><span>Theme</span><select disabled={busy} value={theme.name} onChange={(e) => void chooseTheme(e.target.value)}>
-        <option value="classic">Classic</option><option value="ocean-glass">Ocean Glass</option><option value="midnight-glass">Midnight Glass</option><option value="warm-glass">Warm Glass</option>
-      </select></label>
-      <label className="field"><span>Colors</span><select disabled={busy} value={theme.scheme} onChange={(e) => void chooseScheme(e.target.value as 'light' | 'dark')}><option value="light">Light</option><option value="dark">Dark</option></select></label>
-      <label className="check"><input type="checkbox" disabled={busy} checked={theme.reducedTransparency} onChange={(e) => void chooseTransparency(e.target.checked)} /> Reduce transparency</label>
-    </section>
     <div className="dashboard-tools">
       <h2>Overview</h2><button type="button" className="btn ghost small" disabled={busy} onClick={() => void persistLayout(DEFAULT_LAYOUT)}>Reset widgets</button>
     </div>

@@ -70,7 +70,7 @@ describe('login page', () => {
     expect(pw).toHaveAttribute('type', 'password')
   })
 
-  it('signs in with username and password and opens the security page', async () => {
+  it('signs in with username and password and opens My Bookmarks', async () => {
     const srv = mockServer({
       ...base(),
       'POST /api/v1/auth/login': { status: 200, body: sessionState() },
@@ -81,7 +81,7 @@ describe('login page', () => {
     await user.type(await screen.findByLabelText('Username'), 'alice')
     await user.type(screen.getByLabelText('Password'), 'correct horse battery')
     await user.click(screen.getByRole('button', { name: /^Sign in$/ }))
-    await waitFor(() => expect(window.location.pathname).toBe('/auth/security'))
+    await waitFor(() => expect(window.location.pathname).toBe('/dashboard'))
     expect(srv.find('POST', '/api/v1/auth/login')[0].body).toEqual({ username: 'alice', password: 'correct horse battery' })
     expect(await screen.findByText(/Signed in as/)).toHaveTextContent('alice')
   })
@@ -128,7 +128,7 @@ describe('login page', () => {
     await user.clear(screen.getByLabelText('Authentication code'))
     await user.type(screen.getByLabelText('Authentication code'), '123456')
     await user.click(screen.getByRole('button', { name: 'Verify' }))
-    await waitFor(() => expect(window.location.pathname).toBe('/auth/security'))
+    await waitFor(() => expect(window.location.pathname).toBe('/dashboard'))
     const calls = srv.find('POST', '/api/v1/auth/login/second-factor')
     expect(calls.at(-1)?.body).toEqual({ flowId: 'flow-secret', code: '123456' })
   })
@@ -164,7 +164,7 @@ describe('login page', () => {
     render(<App />)
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Sign in with a passkey' }))
-    await waitFor(() => expect(window.location.pathname).toBe('/auth/security'))
+    await waitFor(() => expect(window.location.pathname).toBe('/dashboard'))
     const opts = (get.mock.calls[0] as unknown as [{ publicKey: { challenge: ArrayBuffer } }])[0]
     expect(new Uint8Array(opts.publicKey.challenge)).toEqual(new Uint8Array([1, 2, 3]))
     const finish = srv.find('POST', '/api/v1/auth/passkey/login/finish')[0].body as { flowId: string; credential: { rawId: string; response: { userHandle: string } } }
@@ -181,11 +181,43 @@ describe('login page', () => {
     expect(screen.queryByRole('button', { name: 'Sign in with a passkey' })).not.toBeInTheDocument()
   })
 
-  it('goes straight to the security page when already signed in', async () => {
+  it('goes straight to My Bookmarks when already signed in', async () => {
     mockServer({ ...base(), 'GET /api/v1/auth/session': { status: 200, body: sessionState() }, 'GET /api/v1/auth/sessions': { status: 200, body: { sessions: [] } } })
     render(<App />)
-    await waitFor(() => expect(window.location.pathname).toBe('/auth/security'))
+    await waitFor(() => expect(window.location.pathname).toBe('/dashboard'))
     const main = await screen.findByRole('main')
-    expect(within(main).getByRole('heading', { level: 1 })).toHaveTextContent('Account security')
+    expect(within(document.body).getByRole('heading', { level: 1 })).toHaveTextContent('Dashboard')
+    void main
+  })
+
+  it('opens Administration the first time an administrator signs in, and a saved workspace afterwards', async () => {
+    const admin = sessionState()
+    admin.user.isAdmin = true
+    mockServer({ ...base(), 'POST /api/v1/auth/login': { status: 200, body: admin }, 'GET /api/v1/me/settings': { status: 200, body: { settings: {} } } })
+    const { unmount } = render(<App />)
+    const user = userEvent.setup()
+    await user.type(await screen.findByLabelText('Username'), 'alice')
+    await user.type(screen.getByLabelText('Password'), 'correct horse battery')
+    await user.click(screen.getByRole('button', { name: /^Sign in$/ }))
+    await waitFor(() => expect(window.location.pathname).toBe('/admin'))
+    unmount()
+    go('/auth/login')
+    mockServer({ ...base(), 'POST /api/v1/auth/login': { status: 200, body: admin }, 'GET /api/v1/me/settings': { status: 200, body: { settings: { 'ui.last-workspace': 'bookmarks' } } } })
+    render(<App />)
+    await user.type(await screen.findByLabelText('Username'), 'alice')
+    await user.type(screen.getByLabelText('Password'), 'correct horse battery')
+    await user.click(screen.getByRole('button', { name: /^Sign in$/ }))
+    await waitFor(() => expect(window.location.pathname).toBe('/dashboard'))
+  })
+
+  it('continues to a valid deep link after sign-in', async () => {
+    go('/auth/login?next=%2Ftags')
+    mockServer({ ...base(), 'POST /api/v1/auth/login': { status: 200, body: sessionState() } })
+    render(<App />)
+    const user = userEvent.setup()
+    await user.type(await screen.findByLabelText('Username'), 'alice')
+    await user.type(screen.getByLabelText('Password'), 'correct horse battery')
+    await user.click(screen.getByRole('button', { name: /^Sign in$/ }))
+    await waitFor(() => expect(window.location.pathname).toBe('/tags'))
   })
 })

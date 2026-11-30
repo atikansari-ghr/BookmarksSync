@@ -296,7 +296,9 @@ describe('workspace organizer', () => {
     expect(createObjectURL).toHaveBeenCalled()
 
     // Trash: restore, purge after confirmation.
-    await user.click(screen.getByRole('button', { name: 'Trash' }))
+    // Trash is its own page in My Bookmarks.
+    await user.click(screen.getByRole('link', { name: 'Trash' }))
+    await waitFor(() => expect(window.location.pathname).toBe('/trash'))
     const trash = await screen.findByRole('region', { name: 'Trash' })
     expect(await within(trash).findByText('Old link')).toBeInTheDocument()
     await user.click(within(trash).getByRole('button', { name: 'Restore Old link' }))

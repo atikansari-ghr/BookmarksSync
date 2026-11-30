@@ -12,7 +12,6 @@ import { FolderTree } from '../sections/FolderTree'
 import { LinkChecks } from '../sections/LinkChecks'
 import { ShareDialog } from '../sections/ShareDialog'
 import { ExportDialog, ImportDialog } from '../sections/TransferDialogs'
-import { TrashPanel } from '../sections/TrashPanel'
 import { useScopes } from '../sections/useScopes'
 import { childRefs, descendantIds, findFolder, folderChildren, folderPath, placeRefs, plural, sameOrder, visibleFolders } from '../workspace'
 
@@ -36,23 +35,61 @@ type Dialogs =
 
 const HELP = 'Keyboard: Space picks up the selected bookmarks or the focused folder, arrow keys choose a destination folder, Enter drops, Escape cancels. Alt+Up and Alt+Down reorder.'
 
-/** The bookmark organizer: folder tree, bookmark list, search, tags, shares, import/export and Trash. */
+type Mode = 'bookmarks' | 'favorites' | 'shared' | 'link-checks'
+
+/** The bookmark organizer: folder tree, bookmark list, search, tags, shares, import/export. */
 export function OrganizerPage() {
   return (
-    <Workspace current="bookmarks" title="My Bookmarks" subtitle="Your bookmarks. Your browsers. Your control.">
-      <Organizer />
+    <Workspace current="bookmarks" title="Bookmarks" subtitle="Your folders and bookmarks, in the order your browsers sync them.">
+      <Organizer mode="bookmarks" />
     </Workspace>
   )
 }
 
-function Organizer() {
-  const { client } = useApp()
-  const { scopes, active, setActive, api, shareError } = useScopes(client)
-  // A collection switch starts from a clean view.
-  return <Collection key={active.key} scopes={scopes} active={active} setActive={setActive} api={api} shareError={shareError} />
+/** Favorites across your bookmarks and the folders shared with you. */
+export function FavoritesPage() {
+  return (
+    <Workspace current="favorites" title="Favorites" subtitle="The bookmarks you starred, in your collection and in shared folders.">
+      <Organizer mode="favorites" />
+    </Workspace>
+  )
 }
 
-function Collection({ scopes, active, setActive, api, shareError }: Omit<ReturnType<typeof useScopes>, never>) {
+/** Folders other people shared with you, with the access they granted. */
+export function SharedPage() {
+  return (
+    <Workspace current="shared" title="Shared with me" subtitle="Folders other accounts on this server shared with you.">
+      <Organizer mode="shared" />
+    </Workspace>
+  )
+}
+
+/** Selection-based link checks with their exclusions. */
+export function LinkChecksPage() {
+  return (
+    <Workspace current="link-checks" title="Link checks" subtitle="Check whether selected bookmarks still open.">
+      <Organizer mode="link-checks" />
+    </Workspace>
+  )
+}
+
+function Organizer({ mode }: { mode: Mode }) {
+  const { client } = useApp()
+  const scopeState = useScopes(client, { sharedOnly: mode === 'shared' })
+  if (scopeState.empty) {
+    if (!scopeState.sharesLoaded) return <Busy label="Loading shared folders…" />
+    return (
+      <section className="ws-card surface empty-state">
+        <h2>Nothing is shared with you yet</h2>
+        <p className="muted">{scopeState.shareError || 'When another account shares a folder with you, it appears here with its view-only or edit access.'}</p>
+      </section>
+    )
+  }
+  // A collection switch starts from a clean view.
+  return <Collection key={scopeState.active.key} {...scopeState} mode={mode} />
+}
+
+function Collection({ scopes, active, setActive, api, shareError, mode }: ReturnType<typeof useScopes> & { mode: Mode }) {
   const { client } = useApp()
   const canWrite = !active.readOnly
   const isPrivate = active.share === undefined
@@ -63,13 +100,12 @@ function Collection({ scopes, active, setActive, api, shareError }: Omit<ReturnT
   const [qInput, setQInput] = useState('')
   const [q, setQ] = useState('')
   const [activeTags, setActiveTags] = useState<string[]>([])
-  const [favOnly, setFavOnly] = useState(false)
+  const [favOnly, setFavOnly] = useState(mode === 'favorites')
   const [layout, setLayout] = useState<'list' | 'grid'>('list')
   const [tags, setTags] = useState<Tag[]>([])
   const [list, setList] = useState<Load<{ items: Bookmark[]; hasMore: boolean }>>({ state: 'loading' })
   const [rev, setRev] = useState(0)
   const [selection, setSelection] = useState<Set<number>>(new Set())
-  const [view, setView] = useState<'bookmarks' | 'trash'>('bookmarks')
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [dialog, setDialog] = useState<Dialogs | null>(null)
@@ -386,7 +422,6 @@ function Collection({ scopes, active, setActive, api, shareError }: Omit<ReturnT
   function selectFolder(id: number) {
     setSelectedId(id)
     setSelection(new Set())
-    setView('bookmarks')
   }
 
   async function runConfirm() {
@@ -471,14 +506,9 @@ function Collection({ scopes, active, setActive, api, shareError }: Omit<ReturnT
             {canWrite && <button type="button" className="btn primary" onClick={() => setDialog({ kind: 'new-bookmark' })}>New bookmark</button>}
           </div>
           <div className="ws-subtools">
-            <button type="button" className="btn ghost small" aria-pressed={favOnly} onClick={() => setFavOnly((v) => !v)}>Favorites only</button>
+            {mode !== 'favorites' && <button type="button" className="btn ghost small" aria-pressed={favOnly} onClick={() => setFavOnly((v) => !v)}>Favorites only</button>}
             {canWrite && <button type="button" className="btn ghost small" onClick={() => setDialog({ kind: 'import' })}>Import</button>}
             <button type="button" className="btn ghost small" onClick={() => setDialog({ kind: 'export' })}>Export</button>
-            {isPrivate && (
-              <button type="button" className="btn ghost small" aria-pressed={view === 'trash'} onClick={() => setView(view === 'trash' ? 'bookmarks' : 'trash')}>
-                {view === 'trash' ? 'Back to bookmarks' : 'Trash'}
-              </button>
-            )}
             {canEditFolder && <button type="button" className="btn ghost small" onClick={() => setDialog({ kind: 'rename-folder' })}>Rename folder</button>}
             {canEditFolder && <button type="button" className="btn ghost small" onClick={() => setConfirm({ kind: 'folder', id: selected, title: selectedFolder!.node.title })}>Delete folder</button>}
             {canEditFolder && isPrivate && <button type="button" className="btn ghost small" onClick={() => setDialog({ kind: 'share' })}>Share folder</button>}
@@ -491,9 +521,10 @@ function Collection({ scopes, active, setActive, api, shareError }: Omit<ReturnT
             onNotice={setNotice}
           />
 
-          {view === 'trash' ? (
-            <TrashPanel api={api} onChanged={refresh} onNotice={setNotice} />
-          ) : (
+          {mode === 'link-checks' && (
+            <p className="note" role="note">Select up to 50 bookmarks with their checkboxes, then choose Check links. Checks only reach public addresses, and exclusions skip the domains or ranges you list.</p>
+          )}
+          {(
             <div className="ws-panes" data-keynav>
               <div className="pane-tree">
                 <FolderTree
