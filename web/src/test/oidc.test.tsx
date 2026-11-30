@@ -9,6 +9,7 @@ const base = {
   'GET /api/v1/auth/session': err(401, 'unauthenticated'),
   'GET /api/v1/auth/oidc/providers': { status: 200, body: { providers: [{ id: 'authentik', name: 'Authentik' }] } },
   'GET /api/v1/auth/sessions': { status: 200, body: { sessions: [] } },
+  'GET /api/v1/me/notifications': { status: 200, body: { channels: [], securityAlerts: false, sharingAlerts: false } },
 }
 
 describe('OIDC completion page', () => {
