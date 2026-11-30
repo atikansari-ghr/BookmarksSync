@@ -8,7 +8,7 @@ Statuses follow the repository convention:
 - **FAIL**: the check ran and did not succeed.
 - **BLOCKED**: the check needs an input that is not available (real credentials, physical devices, an operator action).
 - **NOT RUN**: the check is possible but was not performed for this record.
-- **IN PROGRESS**: the feature itself is still being built on a separate branch.
+- **IN PROGRESS**: the feature itself is still being built on a separate branch. (None remain since PR #21 merged.)
 
 A passing automated test is not the same as real acceptance. Each row says what kind of evidence it is: Go unit or HTTP tests on temporary SQLite databases, React component tests (Vitest and jsdom), real-browser runs (Playwright Chromium, stock Floccus), shell fixture tests with fake Docker or systemd, real Docker or Compose, or the live LXC.
 
@@ -76,7 +76,8 @@ Hosted CI for the same commit ran every required job green: test, race, govulnch
 | Phone layout and navigation (about 360 px) | `workspaces.test.tsx` "opens the phone menu with a button and closes it with Escape"; [phone navigation](images/review/phone-navigation.jpg) | Component, screenshot | PASS |
 | Existing flows still work (sign-in, factors, organizer, import/export, sharing) | 165 web tests; `go test ./...`; CI `ui-smoke` and `connect` | Mixed | PASS |
 | Keyboard accessibility | Escape and focus handling are tested for the phone menu and dialogs only. No full keyboard or screen-reader audit has been done. | Component | NOT RUN (full audit) |
-| Remaining §4 page work | Being finished on a separate branch (see section 5) | — | IN PROGRESS |
+| Every app route served by the server (reload on any page) | `TestWorkspacePagesCoverEveryAppRoute` (PR #21 fixed a 404 on reloading `/alerts`) | Go | PASS |
+| Alert tables usable on phones | PR #21 turns alert tables into cards on narrow screens; screenshot `admin-alert-types-phone.png` in the project's review files | Screenshot | PASS |
 
 ### Accounts (spec §5)
 
@@ -160,7 +161,7 @@ Hosted CI for the same commit ran every required job green: test, race, govulnch
 | Redacted audit and retention, with a warning that 0 keeps entries forever | `TestAuditIsRedactedAndRetained`, `TestAuditLogsExcludeSecrets`; `security-admin.test.tsx` retention warning | Go, component | PASS |
 | Low-cardinality traffic aggregates, no raw paths | `TestTrafficAggregatesAreLowCardinality`; `security-admin.test.tsx` "summarizes traffic without exposing paths" | Go, component | PASS |
 | Background overhead measured | Recorder counters are exposed in the traffic view; no separate benchmark was run | — | NOT RUN |
-| Protected audit and traffic exports | Being built on a separate branch (see section 5) | — | IN PROGRESS |
+| Protected audit and traffic exports | `GET /api/v1/admin/security/audit/export` and `/traffic/export`: admin with recent sign-in, audited as `audit_exported`/`traffic_exported` before data is sent, `no-store` attachment, formula-safe CSV cells. `TestSecurityExportsAreProtectedAuditedAndRedacted`, `TestCSVCellNeutralizesFormulas`; two cases in `security-admin.test.tsx`; [exports screen](images/review/activity-exports.jpg) | Go HTTP, component, screenshot | PASS |
 | Screens | [sign-in protection](images/review/signin-protection.jpg) | Screenshot | PASS |
 
 ### Notifications (spec §9)
@@ -174,7 +175,9 @@ Hosted CI for the same commit ran every required job green: test, race, govulnch
 | No leaked data; fixed templates only | `TestMessagesContainOnlyTemplatedText`, `TestAdminSettingsRedactSecretsAndBlankUpdatePreservesThem` | Go | PASS |
 | No first-seen flood on upgrade | `TestHistoricalAuditRowsDoNotRaiseAlerts`, `TestNewLoginCountryBaselineAndAlert` | Go | PASS |
 | Temporary-access sign-in alert | `TestTemporaryPasswordSignInAlertsAdmins` | Go HTTP | PASS |
-| Policy, trust and temporary-rule changes or expiry; GeoIP and analytics failures | Being built on a separate branch (see section 5) | — | IN PROGRESS |
+| Policy changes confirmed or rolled back | `access_policy_changed`: `TestAccessPolicyConfirmAndRollbackAlertAdmins` | Go | PASS |
+| Temporary allowance or expiring CIDR rule ended, once each across restarts | `access_rule_expired` with a cursor (migration 0024): `TestAccessRuleExpiryAlerts`, `TestCheckExpiriesReportsEachEndOnceAcrossRestarts` | Go | PASS |
+| GeoIP update and analytics failures | `geoip_update_failed`, `analytics_failure`: `TestGeoIPUpdateFailureAlertsAdminsAndOps`, `TestAnalyticsFailureAlertIsQueuedOnce` | Go | PASS |
 | Real SMTP and Telegram delivery | Tests use fake senders | — | BLOCKED (needs real provider settings) |
 | Screens | [alert inbox](images/review/alert-inbox.jpg) | Screenshot | PASS |
 
@@ -236,15 +239,9 @@ These were not rerun for this record. They are listed so a reviewer can see what
 - Connection naming and complete stock wizard in Chrome 5.13.0: [verification-2026-11-26.md](verification-2026-11-26.md).
 - Real Docker maintenance run: section 3 above, recorded in the PR #2 thread on 2026-11-29.
 
-## 5. Work still in progress
+## 5. Spec-gap follow-up (PR #21)
 
-A separate branch is finishing the last spec gaps. Until it merges, these rows stay **IN PROGRESS**:
-
-- Alert types for network-policy, trust and temporary-rule changes or expiry, and for GeoIP and analytics failures (§9).
-- Protected audit and traffic exports (§8).
-- Remaining §4 page work.
-
-This record will be updated with test names and screenshots when that work merges.
+PR #21 merged into `main` as `3af27c8` on 2026-11-30 with all CI jobs green on its head. It added the four alert types above, the protected exports, phone-friendly alert tables, the `/alerts` reload fix and migration `0024_access_rule_expiry` (schema 24). The new tests were rerun locally on `3af27c8` (`go test -count=1 ./internal/{alerts,network,api,security,webui,database}`: PASS). The section 2 suite results refer to `a3567e7`; hosted CI covers the full suite on `3af27c8`. The §4 pages it was asked to check (Favorites, Shared, Trash, Link Checks, Connections, last-used workspace) were already on `main`.
 
 ## 6. Screenshots
 
@@ -267,3 +264,4 @@ All screenshots use synthetic accounts and data on disposable databases. Reduced
 | Alert inbox | [alert-inbox.jpg](images/review/alert-inbox.jpg) |
 | Tag manager | [tags.jpg](images/review/tags.jpg) |
 | Shortcuts | [shortcuts.jpg](images/review/shortcuts.jpg) |
+| Activity & Traffic with protected exports | [activity-exports.jpg](images/review/activity-exports.jpg) |

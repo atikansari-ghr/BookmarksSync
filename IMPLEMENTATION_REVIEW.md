@@ -2,18 +2,18 @@
 
 Review package for the enhancement specification (sections 3 to 17), prepared 2026-11-30. It describes what is on `main`, how each requirement was met, what evidence exists and what is still open. Detailed per-check evidence, commands and screenshots are in [docs/ACCEPTANCE_EVIDENCE.md](docs/ACCEPTANCE_EVIDENCE.md).
 
-Nothing here claims readiness beyond the evidence. Rows marked BLOCKED, NOT RUN or IN PROGRESS in the evidence file are open.
+Nothing here claims readiness beyond the evidence. Rows marked BLOCKED or NOT RUN in the evidence file are open. Updated after PR #21 (`main` at `3af27c8`, schema 24).
 
 ## 1. Summary
 
 | Requirement | State on `main` | Open items |
 | --- | --- | --- |
-| UX: two workspaces, redesign, three styles | Built and tested | Remaining §4 page work in progress; no full keyboard/screen-reader audit |
+| UX: two workspaces, redesign, three styles | Built and tested | No full keyboard/screen-reader audit |
 | ACCOUNT: roles, invitations, temporary passwords, admin-only profiles and photos | Built and tested | Real SMTP delivery; rename with a real Floccus client |
 | LOGIN: remembered accounts with passkey sign-in | Built and tested | Physical passkey check |
 | GEO: policy, trusted networks, safe apply, MaxMind settings and updater | Built and tested | Real MaxMind download (owner key needed); country rules against real outside clients |
-| SECURITY: failed sign-in blocks, audit, traffic analytics | Built and tested | Protected exports in progress; overhead not benchmarked |
-| ALERT: in-app, email and Telegram alerts with preferences | Built and tested | Policy/expiry and GeoIP-failure alert types in progress; real SMTP/Telegram |
+| SECURITY: failed sign-in blocks, audit, traffic analytics | Built and tested, including protected exports | Overhead not benchmarked |
+| ALERT: in-app, email and Telegram alerts with preferences | Built and tested, including policy, expiry, GeoIP and analytics alerts | Real SMTP/Telegram |
 | TAG: tag manager with verified client behaviour | Built; Floccus round trip verified in Chromium | Edge, Brave, branded Chrome and native Firefox runs |
 | KEYWORD: personal aliases and search shortcuts | Built and tested | Native address-bar keywords are not possible with stock Floccus (documented) |
 | ICON: background cached site icons | Built and tested; off by default | Real Floccus sync with icons on |
@@ -23,14 +23,14 @@ Nothing here claims readiness beyond the evidence. Rows marked BLOCKED, NOT RUN 
 
 | Item | Value |
 | --- | --- |
-| Reviewed source | `main` at `a3567e70aea71fe7a6a5366f17e88630af37b7d5`, clean tree |
+| Reviewed source | `main` at `a3567e70aea71fe7a6a5366f17e88630af37b7d5` for the full check run; PR #21 (`3af27c8`) reviewed afterwards |
 | Spec baseline | `build/bookmarksync` at `37cf678` (schema 0015) |
 | Change size | 71 commits; 187 files, about 26,300 lines added and 800 removed (182 files excluding the generated `internal/webui/static`) |
 | Largest areas | `internal/api`, `internal/siteicons`, `internal/{identity,security,alerts,network,geoip,profilephoto}`, `web/src/{components,pages,test}` |
 | Published build | GHCR image and prerelease `build-a3567e7…` from [CI run 46473355725](https://github.com/atikansari-ghr/BookmarksSync/actions/runs/46473355725), all jobs green |
 | Deployed build | The same commit, on the existing LXC instance, 2026-11-30 17:30 UTC (section 9) |
 
-Merged pull requests, in merge order: #2 and #7 (Docker maintenance), #3 (tags and shortcuts), #6 (accounts), #4 (sign-in protection), #5 and #9 (alerts), #8 (site icons), #10 (geographic policy), #14 (MaxMind settings), #12 (account screens), #15 (remembered picker), #11 (alert screens), #13 (protection screens), #16 (profile photos), #17 (workspace redesign).
+Merged pull requests, in merge order: #2 and #7 (Docker maintenance), #3 (tags and shortcuts), #6 (accounts), #4 (sign-in protection), #5 and #9 (alerts), #8 (site icons), #10 (geographic policy), #14 (MaxMind settings), #12 (account screens), #15 (remembered picker), #11 (alert screens), #13 (protection screens), #16 (profile photos), #17 (workspace redesign), #20 (this review), #21 (spec-gap follow-up).
 
 Migrations are additive and run in one transaction each. `TestMigrationsAreContiguousAndEmbedded` guards numbering, and no earlier migration was edited.
 
@@ -44,6 +44,7 @@ Migrations are additive and run in one transaction each. `TestMigrationsAreConti
 | `0021_geoip_updates` | `geoip_settings` (licence key encrypted), `geoip_update_runs` |
 | `0022_profile_photos` | `users.photo_id` |
 | `0023_interface_styles` | No new table; maps each saved `ui.theme` to `ui.style` and `ui.accent` |
+| `0024_access_rule_expiry` | Cursor so each ended temporary allowance or expiring rule raises one alert |
 
 The site-icon cache is a separate SQLite file (`<data-dir>/cache/site-icons.db`) with no migration in the main database.
 
@@ -54,7 +55,7 @@ The site-icon cache is a separate SQLite file (`<data-dir>/cache/site-icons.db`)
 - **Files:** `web/src/components/Workspace.tsx`, `web/src/shell/nav.ts`, `web/src/appearance.ts`, `web/src/App.tsx`, `web/src/pages/*`, `internal/webui` (exact route list), `internal/identity` settings (`ui.style`, `ui.accent`, `ui.reduced-motion`, `ui.last-workspace`), migration 0023.
 - **Behaviour:** Administration (`/admin`, `/admin/{users,security,activity,notifications,backups,updates,settings}`) and My Bookmarks (`/dashboard`, `/bookmarks`, `/favorites`, `/shared`, `/tags`, `/shortcuts`, `/duplicates`, `/link-checks`, `/trash`, `/connections`, `/alerts`, `/account`). Only admins see the switch. Sign-in lands on the Login Flow continuation, then a valid `?next=`, then the admin's last workspace (Administration the first time); regular users always land on `/dashboard`. Demotion deletes `ui.last-workspace`. Clean, Glass and Hybrid styles with light/dark, accent, reduced transparency and reduced motion; Hybrid is the default for new accounts.
 - **Server enforcement:** every admin route is checked server-side (`TestEveryRouteEnforcesItsAuthRules`), not only hidden in navigation.
-- **Limits:** the remaining §4 page work is on a separate branch. Keyboard support is tested for the phone menu and dialogs only.
+- **Limits:** keyboard support is tested for the phone menu and dialogs only.
 
 ### ACCOUNT: roles, invitations, temporary passwords, profiles (§5)
 
@@ -83,13 +84,14 @@ The site-icon cache is a separate SQLite file (`<data-dir>/cache/site-icons.db`)
 
 - **Files:** `internal/security`, `/api/v1/admin/security/{settings,blocks,audit,traffic}`, CLI `network blocks` and `network unblock`, `web/src/components/AdminSecurityProtection.tsx`, `AdminActivityTraffic.tsx`, migration 0018.
 - **Behaviour:** 20 failures in 60 minutes from one resolved address (IPv6 per /64) gives a 60-minute block. Failures counted: wrong passwords, failed reauthentication, wrong TOTP or recovery codes, and Floccus app credentials that do not verify. Blocks persist across restarts and are enforced on every route, including management networks. Loopback is never auto-blocked. The audit stores codes, IDs, client IP and country only, with configurable retention (365 days by default; 0 means forever, with a warning). Traffic is hourly counts by route category, status class, country and decision, with no paths or identifiers.
-- **Limits:** protected audit and traffic exports are in progress. Background overhead is visible as recorder counters but was not benchmarked.
+- **Exports:** CSV exports of the audit log and traffic totals need an admin with a recent sign-in, are audited before data is sent, are served `no-store`, and neutralize spreadsheet formulas.
+- **Limits:** background overhead is visible as recorder counters but was not benchmarked.
 
 ### ALERT: notifications (§9)
 
 - **Files:** `internal/alerts`, `/api/v1/me/alerts[...]`, `/api/v1/admin/alerts`, `web/src/components/AlertBell.tsx`, `AdminAlerts.tsx`, `web/src/pages/AlertsPage.tsx`, migration 0019.
-- **Behaviour:** durable per-user inbox with paging, read state and 90-day retention. Email and Telegram go through an outbox after commit, with retries at 1, 4, 16 and 64 minutes (5 attempts), skipped when a provider is not configured, and a 30-minute cooldown that folds repeats. Alerts are fixed templates filled only with validated values, so no user-typed text reaches email or Telegram. Types today: failed-sign-in block, block changes, security settings, new sign-in country, new sign-in address (off by default), temporary-password sign-in, account security, sharing, account administration, backup failure and success.
-- **Limits:** policy, trust and temporary-rule change or expiry alerts and GeoIP or analytics failure alerts are in progress. Real SMTP and Telegram delivery need real settings.
+- **Behaviour:** durable per-user inbox with paging, read state and 90-day retention. Email and Telegram go through an outbox after commit, with retries at 1, 4, 16 and 64 minutes (5 attempts), skipped when a provider is not configured, and a 30-minute cooldown that folds repeats. Alerts are fixed templates filled only with validated values, so no user-typed text reaches email or Telegram. Types today: failed-sign-in block, block changes, security settings, new sign-in country, new sign-in address (off by default), temporary-password sign-in, account security, sharing, account administration, backup failure and success, access policy confirmed or rolled back, access rule expired, GeoIP update failed, and analytics failure.
+- **Limits:** real SMTP and Telegram delivery need real settings.
 
 ### TAG: tag manager (§10)
 
@@ -200,9 +202,6 @@ Backup file names, checksums, host addresses and aggregates are private and kept
 
 | Item | Status | How to reproduce or unblock |
 | --- | --- | --- |
-| Policy/expiry and GeoIP-failure alert types | IN PROGRESS | Separate branch |
-| Protected audit and traffic exports | IN PROGRESS | Separate branch |
-| Remaining §4 page work | IN PROGRESS | Separate branch |
 | Real MaxMind download | BLOCKED | Owner enters the account ID and licence key under Security & Access > Country database, then presses **Update now** and checks the run status |
 | Real SMTP and Telegram delivery | BLOCKED | Configure providers under Administration > Notifications, send a test, then trigger an invitation and a block alert |
 | Physical passkey with the remembered picker | BLOCKED | Register a hardware or platform passkey, tick *Remember*, sign out and pick the account |

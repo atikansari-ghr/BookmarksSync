@@ -13,8 +13,8 @@ This file holds configuration context only: no passwords, tokens, private bookma
 | Repository | <https://github.com/atikansari-ghr/BookmarksSync> (public) |
 | Local workspace | `D:\Projects\BookmarksSync` |
 | Working branch | `main` (feature branches merge into it by pull request) |
-| `main` at this update | `a3567e70aea71fe7a6a5366f17e88630af37b7d5` (PR #17) |
-| Schema | `0023_interface_styles.sql` |
+| `main` at this update | `3af27c8` (PR #21); full evidence run on `a3567e7` |
+| Schema | `0024_access_rule_expiry.sql` |
 | License | MIT; `Copyright (c) 2026 Atik Ansari` |
 | Supported server platforms | Linux **amd64**: Debian/Proxmox LXC and Linux Docker |
 | Browser clients | Chrome, Edge, Brave and Firefox, including browsers on Windows |
@@ -87,7 +87,7 @@ Browser UI / Floccus extension
 | `.github/workflows/ci.yml` | Checks on every PR; on `main` also publishes the GHCR image and a `build-<sha>` prerelease |
 | `docs/` | Designs, guides, dated verification, [acceptance evidence](docs/ACCEPTANCE_EVIDENCE.md) |
 
-SQLite uses a pure-Go driver, WAL, foreign keys, `synchronous=FULL`, a busy timeout and immediate write transactions. Keep the database on local disk. Migrations run from `0001_foundation.sql` to `0023_interface_styles.sql`; see the [review](IMPLEMENTATION_REVIEW.md#2-source-build-and-migrations) for what 0016 to 0023 add.
+SQLite uses a pure-Go driver, WAL, foreign keys, `synchronous=FULL`, a busy timeout and immediate write transactions. Keep the database on local disk. Migrations run from `0001_foundation.sql` to `0024_access_rule_expiry.sql`; see the [review](IMPLEMENTATION_REVIEW.md#2-source-build-and-migrations) for what 0016 to 0024 add.
 
 ## 4. Implemented behaviour
 
@@ -105,7 +105,7 @@ Admin-created accounts only, by email invitation or temporary password; restrict
 
 ### Security and operations
 
-Versioned country and IP/CIDR access policy with 120-second safe apply and CLI recovery. App- or host-managed MaxMind GeoLite updates. Failed sign-in blocking (20 in 60 minutes gives a 60-minute block), security audit with retention, low-cardinality traffic analytics. In-app alerts with email/Telegram delivery and per-type preferences. Backups with schedules, destinations, encryption and recovery keys; full and per-user restore. Admin-approved updates through protected host workers; the app keeps `NoNewPrivileges` and gets no Docker socket.
+Versioned country and IP/CIDR access policy with 120-second safe apply and CLI recovery. App- or host-managed MaxMind GeoLite updates. Failed sign-in blocking (20 in 60 minutes gives a 60-minute block), security audit with retention, low-cardinality traffic analytics, protected CSV exports of both. In-app alerts with email/Telegram delivery and per-type preferences. Backups with schedules, destinations, encryption and recovery keys; full and per-user restore. Admin-approved updates through protected host workers; the app keeps `NoNewPrivileges` and gets no Docker socket.
 
 Probes: `/healthz`, `/readyz`, `/api/v1/version`.
 
@@ -172,7 +172,7 @@ The live instance is the Docker Compose deployment on the owner's Proxmox LXC de
 | Item | Value |
 | --- | --- |
 | Last deploy | 2026-11-30 17:30 UTC |
-| Deployed source | `a3567e7`, version `0.0.0-a3567e70aea7`, schema 0023 |
+| Deployed source | `a3567e7`, version `0.0.0-a3567e70aea7`, schema 0023. PRs #18 to #21 (schema 24) are not deployed yet |
 | Pre-deploy safety | Fresh verified backup and a rollback test, then migrations 0019 to 0023 |
 | Post-deploy checks | Database integrity, unchanged bookmark count, public `/readyz`, a real browser sync |
 | GeoLite | Switched to app-managed in the private `.env`; the owner still needs to enter MaxMind credentials |
@@ -206,7 +206,7 @@ Current evidence: [docs/ACCEPTANCE_EVIDENCE.md](docs/ACCEPTANCE_EVIDENCE.md) (20
 
 Still open, in rough priority order:
 
-1. **In progress on a separate branch:** alert types for policy, trust and temporary-rule changes or expiry and for GeoIP failures; protected audit and traffic exports; remaining §4 page work.
+1. **Deploy** `main` (PRs #18 to #21, migration 0024) to the LXC with the usual backup first.
 2. **Owner inputs:** MaxMind account ID and licence key on the live server; SMTP and Telegram provider settings; a physical passkey; Google and Authentik tenants.
 3. **Owner PC runs:** tag round trip (case 2b) and the sync matrix in Edge, Brave, branded Chrome and native Firefox; Floccus profile update after an account rename.
 4. **Operations:** a real attested `maintain.sh upgrade` from a GHCR digest on a disposable Compose project, including a replacement that fails readiness; independent Debian and Docker installation from a published build.
