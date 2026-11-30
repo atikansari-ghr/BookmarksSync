@@ -98,6 +98,9 @@ type Options struct {
 	// RefreshInterval is how often blocks are re-read from the database so CLI changes
 	// reach a running server (default 15s).
 	RefreshInterval time.Duration
+	// OnTrafficFailure is told when traffic aggregates could not be saved (optional).
+	// It must not block.
+	OnTrafficFailure func(error)
 }
 
 type failWindow struct {

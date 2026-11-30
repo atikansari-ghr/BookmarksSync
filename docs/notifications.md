@@ -38,6 +38,14 @@ Alert types:
 | `sharing` | The account | In-app; email/Telegram follow the "sharing alerts" switch |
 | `admin_account_change` | Other administrators | In-app |
 | `backup_failure` / `backup_success` | Administrators | Failure in-app; success off in-app |
+| `access_policy_changed` | Other administrators (all of them for an automatic rollback) | In-app |
+| `access_rule_expired` | Administrators | In-app |
+| `geoip_update_failed` | Administrators | In-app, plus the operational email/Telegram recipients |
+| `analytics_failure` | Administrators | In-app |
+
+Access policy alerts: `access_policy_changed` is raised when an administrator's geographic or network access policy change (or undo) is confirmed and takes effect, and when an unconfirmed change is rolled back automatically at the end of its confirmation window. Applying a change that is then cancelled raises nothing. `access_rule_expired` is raised once when a temporary country allowance reaches its end time, or when a trusted or blocked IP/CIDR rule with an expiry time stops applying. The server checks once a minute and remembers how far it has checked, so a restart neither repeats nor loses an expiry; allowances that ended before the upgrade that added this alert are not announced. Rules an administrator removes before their end raise nothing. Each expiry is also written to the security audit log as `network_access_rule_expired`.
+
+Operational failures: `geoip_update_failed` follows every failed scheduled, manual or uploaded GeoIP database update (the previous database stays in use). `analytics_failure` follows a failed write of the traffic aggregates; repeats fold into one alert during the cooldown.
 
 Administrators set the defaults per type, can turn a type off for everyone, and choose which types also go to the operational recipients (**`PUT /api/v1/admin/alerts`**, recent sign-in required). Backup and account-administration notices keep reaching those recipients through the existing administrator alert switches above, so they are never sent twice. Each user chooses in-app, email and Telegram per type (`PUT /api/v1/me/alerts/preferences`); email and Telegram still need a verified channel. The older "security alerts" and "sharing alerts" switches stay in step with the `account_security` and `sharing` types.
 
@@ -45,4 +53,4 @@ New-location alerts: the server remembers the countries and addresses (IPv6 per 
 
 Delivery: alerts are raised after the change that caused them is committed, from the security audit trail or from the feature itself. Email and Telegram copies go through a persistent outbox and are sent in the background; a provider outage never fails a sign-in, a sync or a settings change. Failed sends retry after 1, 4, 16 and 64 minutes, up to the configured attempts (default 5). When a provider is not configured the copy is skipped, not retried. Repeats of the same alert within the cooldown (default 30 minutes) are folded into one inbox entry with a count and send nothing new. Administrators see outbox counts per channel and status without recipients or content.
 
-Content: titles and messages come from fixed templates filled only with validated values (an IP address, a country code, a count, an account number). Names, block notes, reasons, bookmark titles, URLs, tags, shortcut queries and secrets never appear in an alert. Telegram messages are sent as plain text without a parse mode.
+Content: titles and messages come from fixed templates filled only with validated values (an IP address or network prefix, a country code, a count, an account number). Names, block notes, reasons, bookmark titles, URLs, tags, shortcut queries and secrets never appear in an alert. Telegram messages are sent as plain text without a parse mode.

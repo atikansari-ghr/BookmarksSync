@@ -982,15 +982,15 @@ components:
         items: {type: array, items: {$ref: '#/components/schemas/SecurityAuditEntry'}}
         nextBefore: {type: [integer, "null"], format: int64, description: Pass as before to read older entries.}
         retentionDays: {type: integer}
-    AlertType: {type: string, enum: [failed_login_block, ip_block_changed, security_settings_changed, new_login_country, new_login_ip, temporary_access_login, account_security, sharing, admin_account_change, backup_failure, backup_success]}
+    AlertType: {type: string, enum: [failed_login_block, ip_block_changed, security_settings_changed, new_login_country, new_login_ip, temporary_access_login, account_security, sharing, admin_account_change, backup_failure, backup_success, access_policy_changed, access_rule_expired, geoip_update_failed, analytics_failure]}
     AlertParams:
       type: object
       description: Validated values only; no names, reasons, bookmark data or secrets.
       properties:
-        ip: {type: string, description: IPv4 address, IPv6 address or IPv6 /64 prefix.}
+        ip: {type: string, description: IPv4 or IPv6 address, or a masked CIDR prefix (IPv6 sign-in alerts use the /64).}
         country: {type: string, pattern: '^[A-Z]{2}$'}
         count: {type: integer}
-        action: {type: string, enum: [created, lifted]}
+        action: {type: string, enum: [created, lifted, confirmed, rolled_back, allowance, trusted, blocked]}
         trigger: {type: string, enum: [manual, scheduled]}
         account: {type: integer, format: int64}
     Alert:
@@ -1829,6 +1829,10 @@ paths:
     get: {operationId: adminListSecurityAudit, security: [{sessionCookie: []}], x-admin-required: true, parameters: [{name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 500}}, {name: before, in: query, required: false, schema: {type: integer, format: int64, minimum: 1}}, {name: event, in: query, required: false, schema: {type: string}}, {name: outcome, in: query, required: false, schema: {type: string, enum: [success, failure, denied]}}], responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/SecurityAuditPage'}}}, description: Redacted security events, newest first. No usernames typed at sign-in, secrets, paths or bookmark data.}, default: {$ref: '#/components/responses/Error'}}, summary: List Security Audit Events}
   /admin/security/traffic:
     get: {operationId: adminGetTraffic, security: [{sessionCookie: []}], x-admin-required: true, parameters: [{name: hours, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 2160}}], responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/TrafficReport'}}}, description: Hourly aggregates by route category, status class, country and access decision. No raw paths, query strings or user identifiers.}, default: {$ref: '#/components/responses/Error'}}, summary: Get Traffic Analytics}
+  /admin/security/audit/export:
+    get: {operationId: adminExportSecurityAudit, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, parameters: [{name: days, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 3650, default: 30}}], responses: {"200": {content: {text/csv: {schema: {type: string}}}, description: "CSV attachment of the redacted audit entries from the last N days, newest first, at most 50000 rows (a final export_truncated row marks a cut-off). The export itself is audited as audit_exported before any data is sent; 503 audit_unavailable if that fails. Sent with Cache-Control no-store, nosniff and a sandboxing CSP."}, default: {$ref: '#/components/responses/Error'}}, summary: Export Security Audit (CSV)}
+  /admin/security/traffic/export:
+    get: {operationId: adminExportTraffic, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, parameters: [{name: hours, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 2160, default: 24}}], responses: {"200": {content: {text/csv: {schema: {type: string}}}, description: "CSV attachment of the hourly traffic aggregates (hour, route category, status class, country, access decision, requests), at most 100000 rows. No paths, query strings or identifiers. Audited as traffic_exported before any data is sent."}, default: {$ref: '#/components/responses/Error'}}, summary: Export Traffic Analytics (CSV)}
   /me/alerts:
     get: {operationId: listMyAlerts, security: [{sessionCookie: []}], parameters: [{name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 200}}, {name: before, in: query, required: false, schema: {type: integer, format: int64, minimum: 1}}, {name: unread, in: query, required: false, schema: {type: boolean}}, {name: type, in: query, required: false, schema: {$ref: '#/components/schemas/AlertType'}}], responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/AlertPage'}}}, description: The signed-in account's in-app alerts, newest first.}, default: {$ref: '#/components/responses/Error'}}, summary: List My Alerts}
   /me/alerts/read:

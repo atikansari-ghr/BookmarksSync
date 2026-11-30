@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"io/fs"
+	"os"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -186,5 +187,24 @@ func TestEmbeddedBuildIsCompleteAndCSPCompatible(t *testing.T) {
 		if len(body) == 0 {
 			t.Errorf("embedded asset %s is empty", ref)
 		}
+	}
+}
+
+// Every page the web app routes to must survive a reload or a pasted link.
+func TestWorkspacePagesCoverEveryAppRoute(t *testing.T) {
+	src, err := os.ReadFile("../../web/src/App.tsx")
+	if err != nil {
+		t.Skip("web sources not present")
+	}
+	served := map[string]bool{}
+	for _, p := range webui.WorkspacePages {
+		served[p] = true
+	}
+	for _, m := range regexp.MustCompile(`case '(/[a-z/-]*)':`).FindAllStringSubmatch(string(src), -1) {
+		p := m[1]
+		if strings.HasPrefix(p, "/auth/") || served[p] {
+			continue
+		}
+		t.Errorf("App.tsx routes %s but the server does not serve the app shell there", p)
 	}
 }

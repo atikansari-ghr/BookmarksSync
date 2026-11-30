@@ -585,6 +585,12 @@ a.bm-title { color: var(--ink); text-underline-offset: 3px; }
 .seg-option:has(input:focus-visible) { box-shadow: var(--focus); }
 .check span .small { display: block; }
 
+/* ---- protected CSV exports (Activity & Traffic) ---- */
+.secexport { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.secexport-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.secexport-row .field { min-width: 160px; }
+.secexport p { margin: 0; }
+
 /* ---- tables that work on phones ---- */
 @media (max-width: 680px) {
   .admin-table.responsive { min-width: 0; }
@@ -596,6 +602,8 @@ a.bm-title { color: var(--ink); text-underline-offset: 3px; }
   .admin-table.responsive td:last-child { border-bottom: 0; }
   .admin-table.responsive td::before { content: attr(data-label); color: var(--muted); font-size: 0.85rem; font-weight: 600; }
   .admin-table.responsive select { max-width: 60%; }
+  .admin-table.responsive tbody th .pref-hint { display: block; margin-top: 2px; }
+  .admin-table.responsive td .pref-check { margin: 0; }
 }
 
 /* ---- phone navigation ---- */

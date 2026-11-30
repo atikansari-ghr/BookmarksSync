@@ -328,7 +328,7 @@ function PrefTable({ caption, rows, prefs, set, channels }: {
   ]
   return (
     <div className="admin-table-wrap">
-      <table className="admin-table pref-table">
+      <table className="admin-table pref-table responsive">
         <caption>{caption}</caption>
         <thead>
           <tr><th scope="col">Alert</th>{cols.map((c) => <th key={c.key} scope="col">{c.label}{c.missing && <span className="muted small"> (not set up)</span>}</th>)}</tr>
@@ -341,7 +341,7 @@ function PrefTable({ caption, rows, prefs, set, channels }: {
                 <span className="muted small pref-hint">{p.available ? typeHint(p.type) : 'Turned off by your administrator.'}</span>
               </th>
               {cols.map((c) => (
-                <td key={c.key}>
+                <td key={c.key} data-label={c.missing ? `${c.label} (not set up)` : c.label}>
                   <input
                     type="checkbox"
                     className="pref-check"

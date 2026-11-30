@@ -100,7 +100,7 @@ export function AdminAlerts() {
       {notice && <p className="notice" role="status">{notice}</p>}
       <form className="stack" onSubmit={(e) => void save(e)}>
         <div className="admin-table-wrap">
-          <table className="admin-table pref-table admin-alert-types">
+          <table className="admin-table pref-table admin-alert-types responsive">
             <caption>Alert types and default channels</caption>
             <thead>
               <tr>
@@ -120,12 +120,12 @@ export function AdminAlerts() {
                     <span className="pref-name">{typeLabel(t.type)}{t.severity !== 'info' && <span className={`badge sev-badge sev-${t.severity}`}>{severityLabel(t.severity)}</span>}</span>
                     <span className="muted small pref-hint">{typeHint(t.type)}</span>
                   </th>
-                  <td className="small">{t.audience === 'user' ? 'Account owner' : 'Administrators'}</td>
-                  <td><input type="checkbox" className="pref-check" aria-label={`${typeLabel(t.type)}: enabled`} checked={t.enabled} onChange={(e) => setType(t.type, 'enabled', e.target.checked)} /></td>
+                  <td className="small" data-label="Sent to">{t.audience === 'user' ? 'Account owner' : 'Administrators'}</td>
+                  <td data-label="On"><input type="checkbox" className="pref-check" aria-label={`${typeLabel(t.type)}: enabled`} checked={t.enabled} onChange={(e) => setType(t.type, 'enabled', e.target.checked)} /></td>
                   {(['inApp', 'email', 'telegram'] as const).map((k) => (
-                    <td key={k}><input type="checkbox" className="pref-check" aria-label={`${typeLabel(t.type)}: ${k === 'inApp' ? 'in-app' : k === 'email' ? 'personal email' : 'personal Telegram'} by default`} disabled={!t.enabled} checked={t[k]} onChange={(e) => setType(t.type, k, e.target.checked)} /></td>
+                    <td key={k} data-label={k === 'inApp' ? 'In-app' : k === 'email' ? 'Personal email' : 'Personal Telegram'}><input type="checkbox" className="pref-check" aria-label={`${typeLabel(t.type)}: ${k === 'inApp' ? 'in-app' : k === 'email' ? 'personal email' : 'personal Telegram'} by default`} disabled={!t.enabled} checked={t[k]} onChange={(e) => setType(t.type, k, e.target.checked)} /></td>
                   ))}
-                  <td>
+                  <td data-label="Operational recipients">
                     {t.opsAvailable
                       ? <input type="checkbox" className="pref-check" aria-label={`${typeLabel(t.type)}: operational recipients`} disabled={!t.enabled} checked={t.ops} onChange={(e) => setType(t.type, 'ops', e.target.checked)} />
                       : t.audience === 'admins'
@@ -160,10 +160,10 @@ export function AdminAlerts() {
         </div>
         {byChannel.length > 0 && (
           <div className="admin-table-wrap">
-            <table className="admin-table delivery-table">
+            <table className="admin-table delivery-table responsive">
               <caption className="visually-hidden">Deliveries by channel</caption>
               <thead><tr><th scope="col">Channel</th>{statusOrder.map((s) => <th key={s} scope="col">{s[0].toUpperCase() + s.slice(1)}</th>)}</tr></thead>
-              <tbody>{byChannel.map(([ch, counts]) => <tr key={ch}><th scope="row">{channelNames[ch] ?? ch}</th>{statusOrder.map((s) => <td key={s}>{counts?.[s] ?? 0}</td>)}</tr>)}</tbody>
+              <tbody>{byChannel.map(([ch, counts]) => <tr key={ch}><th scope="row">{channelNames[ch] ?? ch}</th>{statusOrder.map((s) => <td key={s} data-label={s[0].toUpperCase() + s.slice(1)}>{counts?.[s] ?? 0}</td>)}</tr>)}</tbody>
             </table>
           </div>
         )}

@@ -35,6 +35,10 @@ const (
 	TypeAdminAccountChange      = "admin_account_change"
 	TypeBackupFailure           = "backup_failure"
 	TypeBackupSuccess           = "backup_success"
+	TypeAccessPolicyChanged     = "access_policy_changed"
+	TypeAccessRuleExpired       = "access_rule_expired"
+	TypeGeoIPUpdateFailed       = "geoip_update_failed"
+	TypeAnalyticsFailure        = "analytics_failure"
 )
 
 // Audiences.
@@ -85,7 +89,7 @@ type Def struct {
 // Params are the only values an alert carries. Every field is validated before it is
 // stored or rendered.
 type Params struct {
-	IP      string `json:"ip,omitempty"`      // IPv4 address, IPv6 address or IPv6 /64 prefix
+	IP      string `json:"ip,omitempty"`      // IPv4/IPv6 address or a masked CIDR prefix
 	Country string `json:"country,omitempty"` // ISO 3166-1 alpha-2
 	Count   int    `json:"count,omitempty"`
 	Action  string `json:"action,omitempty"` // fixed codes per type
@@ -93,7 +97,11 @@ type Params struct {
 	Account int64  `json:"account,omitempty"` // affected account id (admin alerts)
 }
 
-var validActions = map[string]bool{"created": true, "lifted": true}
+var validActions = map[string]bool{
+	"created": true, "lifted": true, // ip_block_changed
+	"confirmed": true, "rolled_back": true, // access_policy_changed
+	"allowance": true, "trusted": true, "blocked": true, // access_rule_expired
+}
 var validTriggers = map[string]bool{"manual": true, "scheduled": true}
 
 // Validate rejects anything that is not one of the expected shapes.
@@ -101,7 +109,7 @@ func (p Params) Validate() error {
 	if p.IP != "" {
 		if _, err := netip.ParseAddr(p.IP); err != nil {
 			pre, perr := netip.ParsePrefix(p.IP)
-			if perr != nil || !pre.Addr().Is6() || pre.Bits() != 64 {
+			if perr != nil || pre.Masked() != pre {
 				return fmt.Errorf("alerts: invalid address parameter")
 			}
 		}
@@ -235,6 +243,43 @@ var catalog = []Def{
 		message: func(p Params) string {
 			return "A " + triggerName(p) + " backup run completed successfully."
 		}},
+	{Type: TypeAccessPolicyChanged, Audience: AudienceAdmins, Severity: SeverityWarning, OpsAllowed: true, ExcludeActor: true,
+		Defaults: Defaults{Enabled: true, InApp: true},
+		title:    "Access policy changed",
+		message: func(p Params) string {
+			if p.Action == "rolled_back" {
+				return "An access policy change was not confirmed in time and was rolled back automatically. The previous policy is in effect again. Review Security & Access."
+			}
+			return "An administrator changed the geographic and network access policy, and the change is now in effect. Review Security & Access for details."
+		}},
+	{Type: TypeAccessRuleExpired, Audience: AudienceAdmins, Severity: SeverityInfo, OpsAllowed: true,
+		Defaults: Defaults{Enabled: true, InApp: true},
+		title:    "Temporary access rule ended",
+		message: func(p Params) string {
+			if p.Action == "allowance" {
+				return "The temporary access allowance for " + where(p) + " ended. Clients there now follow the permanent country policy."
+			}
+			return "The " + ruleKind(p) + " for " + where(p) + " reached its expiry time and no longer applies."
+		}},
+	{Type: TypeGeoIPUpdateFailed, Audience: AudienceAdmins, Severity: SeverityWarning, OpsAllowed: true,
+		Defaults: Defaults{Enabled: true, InApp: true, Ops: true},
+		title:    "GeoIP database update failed",
+		message: func(p Params) string {
+			return "A " + triggerName(p) + " GeoIP database update failed. The previous database is still in use. Review the GeoIP database section of Security & Access."
+		}},
+	{Type: TypeAnalyticsFailure, Audience: AudienceAdmins, Severity: SeverityWarning, OpsAllowed: true,
+		Defaults: Defaults{Enabled: true, InApp: true},
+		title:    "Traffic analytics could not be saved",
+		message: func(Params) string {
+			return "Traffic analytics could not be written to the database, so recent counts may be missing. Sign-in protection still works. Check the server log and free disk space."
+		}},
+}
+
+func ruleKind(p Params) string {
+	if p.Action == "blocked" {
+		return "blocked network rule"
+	}
+	return "trusted network rule"
 }
 
 func triggerName(p Params) string {
