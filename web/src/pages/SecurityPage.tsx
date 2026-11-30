@@ -6,6 +6,7 @@ import { BookmarkLogo } from '../components/icons'
 import { ConnectionsSection } from '../sections/Connections'
 import { LinkedAccountsSection } from '../sections/LinkedAccounts'
 import { PasskeysSection } from '../sections/Passkeys'
+import { ProfileSection } from '../sections/Profile'
 import { SessionsSection } from '../sections/Sessions'
 import { TokensSection } from '../sections/Tokens'
 import { TotpSection } from '../sections/Totp'
@@ -97,6 +98,7 @@ export function SecurityPage({ initialNotice }: { initialNotice?: string }) {
             <button type="button" className="link-button" onClick={() => setNotice('')} aria-label="Dismiss message">Dismiss</button>
           </p>
         )}
+        <ProfileSection />
         <PasskeysSection notify={notify} />
         <TotpSection notify={notify} />
         {providers && providers.length > 0 && <LinkedAccountsSection providers={providers} notify={notify} />}

@@ -10,6 +10,8 @@ function adminSession() {
   return s
 }
 
+const account = (over: Record<string, unknown> = {}) => ({ id: 2, username: 'sam', fullName: 'Sam Lee', email: null, role: 'user', active: true, isAdmin: false, state: 'active', passwordChangeRequired: false, temporaryPasswordExpiresAt: null, createdAt: '2026-11-01T12:00:00Z', lastSignInAt: null, lastContactAt: null, bookmarkCount: 12, folderCount: 4, storageBytes: 2048, connectionCount: 1, themeDefault: null, ...over })
+
 function policyState() {
   return { version: 3, confirmed: { id: 3, state: 'confirmed', kind: 'migrated', createdAt: '2026-11-20T12:00:00Z' }, policy: { geoEnabled: true, mode: 'allow', countries: ['IN', 'SA'], unknownCountry: 'deny', allowances: [], rules: [], timeZone: 'Asia/Riyadh' }, pending: null, database: { available: false, buildTime: null, edition: '' }, hostSettings: { source: 'environment', trustedProxyCount: 1, managementNetworkCount: 0, youAreInManagement: false }, connection: { ip: '192.0.2.1', viaTrustedProxy: true, decision: { allowed: true, reason: 'country_allowed', country: 'SA' } }, confirmWindowSeconds: 120, serverTime: '2026-11-20T12:00:00Z' }
 }
@@ -27,7 +29,7 @@ function adminRoutes(): Record<string, Route> {
   return {
     'GET /api/v1/auth/session': { status: 200, body: adminSession() },
     'GET /api/v1/me/settings': { status: 200, body: { settings: {} } },
-    'GET /api/v1/admin/users': { status: 200, body: { users: [{ id: 2, username: 'sam', active: true, isAdmin: false, bookmarkCount: 12, folderCount: 4, storageBytes: 2048, connectionCount: 1 }], page: 0, limit: 50, hasMore: false } },
+    'GET /api/v1/admin/users': { status: 200, body: { users: [account()], page: 0, limit: 50, hasMore: false } },
     'GET /api/v1/admin/health': { status: 200, body: { cpuPercent: 12, memory: { totalBytes: 1000, usedBytes: 400, percent: 40 }, disk: null, uptimeSeconds: 1000, unavailable: ['disk'], dbReady: true, syncErrors: 2 } },
     'GET /api/v1/admin/updates': { status: 200, body: { installedCommit: 'dddddddddddddddddddddddddddddddddddddddd', updateAvailable: true, releases: [{ tag: 'build-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', commit: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', publishedAt: '2026-11-23T12:00:00Z', url: 'https://github.com/atikansari-ghr/BookmarksSync/releases/tag/build-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' }], latest: { tag: 'build-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', commit: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', publishedAt: '2026-11-23T12:00:00Z', url: 'https://github.com/atikansari-ghr/BookmarksSync/releases/tag/build-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' } } },
     'POST /api/v1/admin/updates/approve': { status: 202, body: { status: 'accepted', tag: 'build-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', job: 'bookmarksync-update-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' } },
@@ -191,7 +193,7 @@ describe('admin workspace', () => {
     mockServer(routes)
     render(<App />)
     expect(await screen.findByRole('heading', { name: 'Server health' })).toBeInTheDocument()
-    expect(screen.getByText('sam')).toBeInTheDocument()
+    expect(await screen.findByText('sam')).toBeInTheDocument()
     expect(await screen.findByText(/policy|unavailable|could not be loaded/i, { selector: '[role=alert]' })).toBeInTheDocument()
   })
 
@@ -292,16 +294,22 @@ describe('admin workspace', () => {
     expect(screen.getByLabelText('Supporting line')).toHaveAttribute('maxLength', '240')
   })
 
-  it('loads every administrator user page instead of silently truncating the account list', async () => {
+  it('pages through accounts on the server instead of loading every account at once', async () => {
     const routes = adminRoutes()
     routes['GET /api/v1/admin/users'] = (call) => call.query.get('page') === '1'
-      ? { status: 200, body: { users: [{ id: 3, username: 'lee', active: true, isAdmin: false, bookmarkCount: 0, folderCount: 2, storageBytes: 0, connectionCount: 0 }], page: 1, limit: 200, hasMore: false } }
-      : { status: 200, body: { users: [{ id: 2, username: 'sam', active: true, isAdmin: false, bookmarkCount: 12, folderCount: 4, storageBytes: 2048, connectionCount: 1 }], page: 0, limit: 200, hasMore: true } }
+      ? { status: 200, body: { users: [account({ id: 3, username: 'lee', fullName: '', bookmarkCount: 0, folderCount: 2, storageBytes: 0, connectionCount: 0 })], page: 1, limit: 25, hasMore: false } }
+      : { status: 200, body: { users: [account()], page: 0, limit: 25, hasMore: true } }
     const api = mockServer(routes)
+    const user = userEvent.setup()
     render(<App />)
-    await screen.findByRole('heading', { name: 'Server health' })
+    await screen.findByText('sam')
+    expect(screen.queryByText('lee')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Next' }))
     expect(await screen.findByText('lee')).toBeInTheDocument()
-    expect(api.find('GET', '/api/v1/admin/users').map((call) => call.query.get('page'))).toEqual(['0', '1'])
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
+    // The page also loads account names (limit 200) for the sign-in protection and audit cards.
+    expect(api.find('GET', '/api/v1/admin/users').filter((call) => call.query.get('limit') !== '200').map((call) => [call.query.get('page'), call.query.get('limit')])).toEqual([['0', '25'], ['1', '25']])
   })
 
   it('saves branding preferences and per-user theme defaults', async () => {
@@ -312,7 +320,7 @@ describe('admin workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save branding' }))
     await waitFor(() => expect(api.find('PATCH', '/api/v1/admin/settings')).toHaveLength(1))
     expect(api.find('PATCH', '/api/v1/admin/settings')[0].body).toEqual({ 'branding.app-title': 'My Bookmarks' })
-    fireEvent.change(screen.getByLabelText('Theme default for sam'), { target: { value: 'midnight-glass' } })
+    fireEvent.change(await screen.findByLabelText('Theme default for sam'), { target: { value: 'midnight-glass' } })
     await waitFor(() => expect(api.find('PATCH', '/api/v1/admin/users/2/settings')).toHaveLength(1))
   })
 
@@ -323,7 +331,7 @@ describe('admin workspace', () => {
     render(<App />)
     const user = userEvent.setup()
     await screen.findByRole('heading', { name: 'Server health' })
-    const theme = screen.getByLabelText('Theme default for sam')
+    const theme = await screen.findByLabelText('Theme default for sam')
     expect(theme).toHaveValue('')
     await user.selectOptions(theme, 'ocean-glass')
     await waitFor(() => expect(api.find('PATCH', '/api/v1/admin/users/2/settings')).toHaveLength(1))

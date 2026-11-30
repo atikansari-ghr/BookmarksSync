@@ -19,7 +19,7 @@ function routes(): Record<string, Route> {
   return {
     'GET /api/v1/auth/session': { status: 200, body: adminSession() },
     'GET /api/v1/me/settings': { status: 200, body: { settings: {} } },
-    'GET /api/v1/admin/users': { status: 200, body: { users: [{ id: 1, username: 'alice', active: true, isAdmin: true, bookmarkCount: 0, folderCount: 0, storageBytes: 0, connectionCount: 0 }, { id: 2, username: 'sam', active: true, isAdmin: false, bookmarkCount: 0, folderCount: 0, storageBytes: 0, connectionCount: 0 }], hasMore: false } },
+    'GET /api/v1/admin/users': { status: 200, body: { users: [{ id: 1, username: 'alice', active: true, isAdmin: true, bookmarkCount: 0, folderCount: 0, storageBytes: 0, connectionCount: 0, fullName: '', email: null, role: 'admin', state: 'active', passwordChangeRequired: false, temporaryPasswordExpiresAt: null, createdAt: '2026-11-01T12:00:00Z', lastSignInAt: null, lastContactAt: null, themeDefault: null }, { id: 2, username: 'sam', active: true, isAdmin: false, bookmarkCount: 0, folderCount: 0, storageBytes: 0, connectionCount: 0, fullName: '', email: null, role: 'user', state: 'active', passwordChangeRequired: false, temporaryPasswordExpiresAt: null, createdAt: '2026-11-01T12:00:00Z', lastSignInAt: null, lastContactAt: null, themeDefault: null }], hasMore: false } },
     'GET /api/v1/admin/health': { status: 200, body: { cpuPercent: 1, memory: null, disk: null, uptimeSeconds: 10, unavailable: [], dbReady: true, syncErrors: 0 } },
     'GET /api/v1/admin/activity': { status: 200, body: { items: [] } },
     'GET /api/v1/admin/settings': { status: 200, body: { settings: {} } },
