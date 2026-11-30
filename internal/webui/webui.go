@@ -77,7 +77,7 @@ func (u *UI) Register(r server.Registrar) {
 	r.Handle("GET /auth", http.HandlerFunc(u.serve))
 	r.Handle("GET /{$}", http.RedirectHandler("/auth/login", http.StatusFound))
 	// Workspace pages: exact paths only, so no unknown path falls back to the app shell.
-	for _, page := range []string{"/bookmarks", "/tags", "/shortcuts", "/duplicates", "/dashboard", "/admin"} {
+	for _, page := range []string{"/bookmarks", "/tags", "/shortcuts", "/alerts", "/duplicates", "/dashboard", "/admin"} {
 		r.Handle("GET "+page, http.HandlerFunc(u.serveShell))
 	}
 }
