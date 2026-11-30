@@ -2,6 +2,7 @@ import { signInDestination } from '../connection'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiError, describe, type SessionState } from '../api'
 import { useApp } from '../context'
+import { afterSignIn } from '../remembered'
 
 /**
  * Completes a pending password or provider sign-in with a TOTP code or a recovery
@@ -27,6 +28,7 @@ export function SecondFactorForm({ flowId, onBack }: { flowId: string; onBack?: 
       const body = recovery ? { flowId, recoveryCode: value.trim() } : { flowId, code: value.trim() }
       const state = await client.request<SessionState>('POST', '/api/v1/auth/login/second-factor', body, { reauth: false })
       setSession(state)
+      await afterSignIn(client, state)
       navigate(await signInDestination(), { replace: true })
     } catch (err) {
       setValue('')

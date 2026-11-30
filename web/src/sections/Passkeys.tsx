@@ -6,6 +6,7 @@ import { Busy, Section, formatTime } from '../components/common'
 import type { Notify } from '../pages/SecurityPage'
 import { attestationJSON, creationOptions, webauthnCancelled, webauthnSupported } from '../webauthn'
 import { useLoad } from './useLoad'
+import { refreshRemembered } from '../remembered'
 
 interface Passkey {
   id: number
@@ -36,6 +37,7 @@ export function PasskeysSection({ notify }: { notify: Notify }) {
       const cred = await navigator.credentials.create({ publicKey: creationOptions(begin.options.publicKey) })
       await client.request('POST', '/api/v1/auth/passkeys/register/finish', { flowId: begin.flowId, name: name.trim(), credential: attestationJSON(cred) })
       setName('')
+      void refreshRemembered(client)
       notify('Passkey added. Your other sessions were signed out.')
       await reload()
     } catch (err) {
@@ -63,6 +65,7 @@ export function PasskeysSection({ notify }: { notify: Notify }) {
     try {
       await client.request('DELETE', `/api/v1/auth/passkeys/${p.id}`)
       setRemoving(null)
+      void refreshRemembered(client)
       notify('Passkey removed. Your other sessions were signed out.')
       await reload()
     } catch (err) {
