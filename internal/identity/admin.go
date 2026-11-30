@@ -175,6 +175,12 @@ func (s *Service) UpdateUser(ctx context.Context, userID int64, active, admin *b
 	if err != nil {
 		return User{}, err
 	}
+	// Demotion removes the Administration workspace as a return destination.
+	if before.IsAdmin && !u.IsAdmin {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM user_settings WHERE user_id = ? AND key = 'ui.last-workspace'`, userID); err != nil {
+			return User{}, err
+		}
+	}
 	// Only a change that takes away an active administrator can leave none.
 	if before.IsAdmin && before.Active && !(u.IsAdmin && u.Active) {
 		var admins int
@@ -354,8 +360,16 @@ var settingValidators = map[string]func(string) bool{
 	"ui.theme": func(v string) bool {
 		return v == "classic" || v == "ocean-glass" || v == "midnight-glass" || v == "warm-glass"
 	},
+	// Interface style (spec section 4): Clean, Glass, or Hybrid (the new-user default).
+	"ui.style": func(v string) bool { return v == "clean" || v == "glass" || v == "hybrid" },
+	// Accent palette, carried over from the older combined themes by migration 0021.
+	"ui.accent":               func(v string) bool { return v == "ocean" || v == "midnight" || v == "warm" || v == "slate" },
 	"ui.color-scheme":         func(v string) bool { return v == "light" || v == "dark" },
 	"ui.reduced-transparency": func(v string) bool { return v == "true" || v == "false" },
+	"ui.reduced-motion":       func(v string) bool { return v == "true" || v == "false" },
+	// The administrator workspace to return to. Non-administrators always enter My
+	// Bookmarks, and demotion deletes a saved "admin" value.
+	"ui.last-workspace": func(v string) bool { return v == "admin" || v == "bookmarks" },
 	"ui.timezone": func(v string) bool {
 		if v == "" || len(v) > 64 || v == "Local" || strings.Contains(v, "..") || strings.HasPrefix(v, "/") {
 			return false
@@ -368,6 +382,7 @@ var settingValidators = map[string]func(string) bool{
 var defaultSettingKeys = map[string]bool{
 	"bookmarks.view": true, "bookmarks.sort": true, "dashboard.layout": true,
 	"ui.theme": true, "ui.color-scheme": true, "ui.reduced-transparency": true,
+	"ui.style": true, "ui.accent": true, "ui.reduced-motion": true,
 }
 
 var systemSettingValidators = map[string]func(string) bool{
