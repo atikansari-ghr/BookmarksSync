@@ -6,9 +6,9 @@ import { AdminBackups } from '../components/AdminBackups'
 import { AdminNotifications } from '../components/AdminNotifications'
 import { AdminSiteIcons } from '../components/AdminSiteIcons'
 import { AdminUpdates } from '../components/AdminUpdates'
+import { AdminUsers } from '../components/AdminUsers'
 import { useApp } from '../context'
 
-type AdminUser = { id: number; username: string; active: boolean; isAdmin: boolean; bookmarkCount: number; folderCount: number; storageBytes: number; connectionCount: number; themeDefault?: string | null }
 type Health = { cpuPercent: number | null; memory: { totalBytes: number; usedBytes: number; percent: number } | null; disk: { totalBytes: number; usedBytes: number; percent: number } | null; uptimeSeconds: number | null; unavailable: string[]; dbReady: boolean; syncErrors: number }
 type Activity = { id: number; action: string; targetType: string; targetId: number | null; createdAt: string }
 type Branding = Record<string, string>
@@ -31,7 +31,6 @@ export function AdminPage() {
 
 function Admin() {
   const { client, presentation, setPresentation } = useApp()
-  const [users, setUsers] = useState<AdminUser[]>([])
   const [health, setHealth] = useState<Health | null>(null)
   const [activity, setActivity] = useState<Activity[]>([])
   const [branding, setBranding] = useState<Branding>(defaults)
@@ -39,22 +38,12 @@ function Admin() {
   const [networkAccess, setNetworkAccess] = useState<NetworkAccess | null>(null)
   const [networkError, setNetworkError] = useState('')
   const [countryText, setCountryText] = useState('IN, SA')
-  const [userDefaults, setUserDefaults] = useState<Record<number, string>>({})
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
   useEffect(() => {
     let live = true
-    async function loadAllUsers() {
-      const all: AdminUser[] = []
-      for (let page = 0; page < 1000; page++) {
-        const result = await client.request<{ users: AdminUser[]; hasMore: boolean }>('GET', `/api/v1/admin/users?page=${page}&limit=200`)
-        all.push(...(result.users ?? []))
-        if (!result.hasMore) return all
-      }
-      throw new Error('The account list exceeds the supported page count.')
-    }
     void client.request<NetworkAccess>('GET', '/api/v1/admin/network-access').then((n) => {
       if (!live) return
       setNetworkAccess(n)
@@ -63,14 +52,11 @@ function Admin() {
       if (live) setNetworkError('Country access status could not be loaded. Reload the page to try again.')
     })
     void Promise.all([
-      loadAllUsers(),
       client.request<Health>('GET', '/api/v1/admin/health'),
       client.request<{ items: Activity[] }>('GET', '/api/v1/admin/activity'),
       client.request<{ settings: Branding }>('GET', '/api/v1/admin/settings'),
-    ]).then(([u, h, a, b]) => {
+    ]).then(([h, a, b]) => {
       if (!live) return
-      setUsers(u)
-      setUserDefaults(Object.fromEntries(u.map((user) => [user.id, user.themeDefault ?? ''])))
       setHealth(h)
       setActivity(a.items ?? [])
       setBranding({ ...defaults, ...(b.settings ?? {}) })
@@ -103,18 +89,6 @@ function Admin() {
       setPresentation({ ...presentation, appTitle: shown['branding.app-title'], signinTitle: shown['branding.signin-title'], tagline: shown['branding.tagline'], supportingLine: shown['branding.supporting-line'], primaryColor: shown['branding.primary-color'], accentColor: shown['branding.accent-color'], backgroundColor: shown['branding.background-color'], loginLayout: shown['branding.login-layout'] as 'split' | 'centered' | 'plain' })
       setNotice('Login appearance saved.')
     } catch (e) { setError(e instanceof ApiError ? e.message : 'Branding could not be saved.') }
-  }
-  async function setThemeDefault(user: AdminUser, theme: string) {
-    const previous = userDefaults[user.id] ?? ''
-    setError(''); setNotice('')
-    setUserDefaults((prev) => ({ ...prev, [user.id]: theme }))
-    try {
-      await client.request('PATCH', `/api/v1/admin/users/${user.id}/settings`, { 'ui.theme': theme || null })
-      setNotice(theme ? `Theme default saved for ${user.username}.` : `Theme default cleared for ${user.username}.`)
-    } catch (e) {
-      setUserDefaults((current) => current[user.id] === theme ? { ...current, [user.id]: previous } : current)
-      setError(e instanceof ApiError ? e.message : 'User default could not be saved.')
-    }
   }
   async function uploadAsset(kind: 'logo' | 'background', file?: File) {
     if (!file) return
@@ -171,12 +145,7 @@ function Admin() {
         </form>
       </section>
 
-      <section className="ws-card glass admin-section" aria-labelledby="accounts-title">
-        <h2 id="accounts-title">Accounts</h2>
-        <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Account</th><th>Status</th><th>Bookmarks</th><th>Folders</th><th>Storage</th><th>Connections</th><th>Theme default</th></tr></thead>
-          <tbody>{users.map((user) => <tr key={user.id}><th scope="row">{user.username}{user.isAdmin ? ' · Admin' : ''}</th><td>{user.active ? 'Active' : 'Suspended'}</td><td>{user.bookmarkCount}</td><td>{user.folderCount}</td><td>{formatBytes(user.storageBytes)}</td><td>{user.connectionCount}</td><td><select aria-label={`Theme default for ${user.username}`} value={userDefaults[user.id] ?? ''} onChange={(e) => void setThemeDefault(user, e.target.value)}><option value="">Use account default</option><option value="classic">Classic</option><option value="ocean-glass">Ocean Glass</option><option value="midnight-glass">Midnight Glass</option><option value="warm-glass">Warm Glass</option></select></td></tr>)}</tbody>
-        </table></div>
-      </section>
+      <AdminUsers />
 
       <section className="ws-card glass admin-section" aria-labelledby="branding-title">
         <form className="stack" onSubmit={saveBranding}>
@@ -209,6 +178,5 @@ function Admin() {
 function Metric({ label, value }: { label: string; value: string }) { return <div className="admin-metric"><span className="muted small">{label}</span><strong>{value}</strong></div> }
 function BrandText({ label, setting, maxLength, value, set }: { label: string; setting: string; maxLength: number; value: Branding; set: (k: string, v: string) => void }) { return <label className="field"><span>{label}</span><input maxLength={maxLength} value={value[setting] ?? ''} onChange={(e) => set(setting, e.target.value)} /></label> }
 function BrandColor({ label, setting, value, set }: { label: string; setting: string; value: Branding; set: (k: string, v: string) => void }) { return <label className="field"><span>{label} (hex)</span><input aria-label={label} pattern="#[0-9a-fA-F]{6}" maxLength={7} value={value[setting] ?? ''} onChange={(e) => set(setting, e.target.value)} /></label> }
-function formatBytes(value: number) { if (!value) return '0 B'; const n = Math.floor(Math.log(value) / Math.log(1024)); return `${(value / 1024 ** n).toLocaleString(undefined, { maximumFractionDigits: n ? 1 : 0 })} ${['B','KB','MB','GB','TB'][n]}` }
 function formatDuration(seconds: number) { const days = Math.floor(seconds / 86400); const hours = Math.floor((seconds % 86400) / 3600); return days ? `${days}d ${hours}h` : `${hours}h ${Math.floor(seconds % 3600 / 60)}m` }
 function activityLabel(action: string) { return ({ user_created: 'User created', user_updated: 'User updated', user_settings_updated: 'User defaults updated', system_settings_updated: 'System settings updated', software_update_approved: 'Software update approved', branding_asset_uploaded: 'Branding image uploaded', connection_revoked: 'Browser connection revoked', password_reset: 'Password reset', factor_reset: 'Sign-in factors reset', geolite_configured: 'GeoLite settings updated', geolite_cleared: 'GeoLite credentials removed', geolite_update_requested: 'GeoLite update requested' } as Record<string, string>)[action] ?? 'Administrative event' }
