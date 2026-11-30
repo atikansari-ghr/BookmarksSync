@@ -34,18 +34,21 @@ type UserInfo struct {
 	CreatedAt              time.Time
 	LastContactAt          time.Time
 	LastSignInAt           time.Time
+	// PhotoID names the account's stored profile photo ("" when none).
+	PhotoID string
 }
 
 func scanUserInfo(sc interface{ Scan(...any) error }) (UserInfo, error) {
 	var u UserInfo
 	var admin, active, pending, mustChange int
 	var created int64
-	var email sql.NullString
+	var email, photo sql.NullString
 	var lastContact, lastSignIn, pwExpires sql.NullInt64
-	if err := sc.Scan(&u.ID, &u.Username, &admin, &active, &created, &u.FullName, &email, &pending, &mustChange, &pwExpires, &lastSignIn, &lastContact); err != nil {
+	if err := sc.Scan(&u.ID, &u.Username, &admin, &active, &created, &u.FullName, &email, &pending, &mustChange, &pwExpires, &lastSignIn, &photo, &lastContact); err != nil {
 		return UserInfo{}, err
 	}
 	u.IsAdmin, u.Active, u.CreatedAt = admin == 1, active == 1, time.UnixMilli(created).UTC()
+	u.PhotoID = photo.String
 	u.Email, u.State, u.PasswordChangeRequired = email.String, accountState(active == 1, pending == 1), mustChange == 1
 	if lastContact.Valid {
 		u.LastContactAt = time.UnixMilli(lastContact.Int64).UTC()
@@ -60,7 +63,7 @@ func scanUserInfo(sc interface{ Scan(...any) error }) (UserInfo, error) {
 }
 
 const userInfoCols = `id, username, is_admin, active, created_at,
-	full_name, email, pending, password_must_change, password_expires_at, last_sign_in_at,
+	full_name, email, pending, password_must_change, password_expires_at, last_sign_in_at, photo_id,
 	(SELECT MAX(activity) FROM (
 		SELECT last_seen_at AS activity FROM web_sessions WHERE user_id = users.id
 		UNION ALL SELECT last_used_at FROM api_tokens WHERE user_id = users.id

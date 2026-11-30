@@ -701,3 +701,56 @@ func (s *Service) CreateTemporaryUser(ctx context.Context, username, fullName st
 
 // ValidFullName reports whether name is an acceptable full name (API pre-checks).
 func ValidFullName(name string) bool { return validFullName(name) }
+
+// SetProfilePhoto points an account at a stored photo (photoID "" removes it) and
+// returns the photo id it replaced, so the caller can delete that file once no
+// account references it.
+func (s *Service) SetProfilePhoto(ctx context.Context, userID int64, photoID string) (string, error) {
+	if photoID != "" && !validPhotoID(photoID) {
+		return "", fmt.Errorf("%w: invalid photo id", ErrInvalid)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	var old sql.NullString
+	if err := tx.QueryRowContext(ctx, `SELECT photo_id FROM users WHERE id = ?`, userID).Scan(&old); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", ErrNotFound
+		}
+		return "", err
+	}
+	var next any
+	if photoID != "" {
+		next = photoID
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET photo_id = ? WHERE id = ?`, next, userID); err != nil {
+		if isUnique(err) {
+			return "", fmt.Errorf("%w: photo id", ErrExists)
+		}
+		return "", err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+	return old.String, nil
+}
+
+// ProfilePhotoOwner returns the account that currently uses photoID (ErrNotFound
+// when none does, including for replaced photos).
+func (s *Service) ProfilePhotoOwner(ctx context.Context, photoID string) (int64, error) {
+	if !validPhotoID(photoID) {
+		return 0, ErrNotFound
+	}
+	var id int64
+	err := s.db.QueryRowContext(ctx, `SELECT id FROM users WHERE photo_id = ?`, photoID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	return id, err
+}
+
+func validPhotoID(v string) bool {
+	return len(v) == 32 && strings.Trim(v, "0123456789abcdef") == ""
+}

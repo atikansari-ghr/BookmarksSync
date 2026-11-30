@@ -53,8 +53,9 @@ var contentTypes = map[string]string{
 	".json":  "application/json",
 }
 
-// ContentSecurityPolicy allows only same-origin scripts, styles and API calls.
-const ContentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
+// ContentSecurityPolicy allows only same-origin scripts, styles and API calls. blob:
+// images are page-created object URLs (a profile photo being cropped before upload).
+const ContentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; " +
 	"font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
 // UI serves one build.

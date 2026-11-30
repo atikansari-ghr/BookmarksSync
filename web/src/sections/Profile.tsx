@@ -1,5 +1,6 @@
 import { useApp } from '../context'
 import { Busy, Section } from '../components/common'
+import { Avatar } from '../components/Avatar'
 import { useLoad } from './useLoad'
 
 /** GET /api/v1/me */
@@ -10,13 +11,7 @@ export interface BasicUser {
   email: string | null
   isAdmin: boolean
   createdAt: string
-}
-
-/** Up to two initials from the full name, else from the login name. */
-export function initials(user: Pick<BasicUser, 'username' | 'fullName'>): string {
-  const words = (user.fullName || '').trim().split(/\s+/).filter(Boolean)
-  const letters = words.length >= 2 ? words[0][0] + words[words.length - 1][0] : (words[0] || user.username || '?').slice(0, 2)
-  return letters.toUpperCase()
+  photoUrl?: string | null
 }
 
 function formatDate(iso: string): string {
@@ -35,7 +30,7 @@ export function ProfileSection() {
       {(load.state === 'error' || load.state === 'unavailable') && <p className="muted">Your profile details could not be loaded right now.</p>}
       {load.state === 'ready' && (
         <div className="profile">
-          <span className="profile-avatar" aria-hidden="true">{initials(load.data)}</span>
+          <Avatar className="profile-avatar" user={load.data} />
           <dl className="profile-fields">
             <div><dt>Login name</dt><dd>{load.data.username}</dd></div>
             <div><dt>Full name</dt><dd>{load.data.fullName || <span className="muted">Not set</span>}</dd></div>

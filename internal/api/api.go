@@ -243,14 +243,16 @@ type Options struct {
 	LinkChecks LinkChecks
 	// SiteIcons is optional; without it bookmark icons answer 404 and the admin
 	// site-icon routes answer 503.
-	SiteIcons         SiteIcons
-	Now               func() time.Time
-	Logger            *slog.Logger
-	System            SystemInfo
-	Health            HealthCollector
-	Readiness         Readiness
-	SyncErrors        func() uint64
-	AssetDir          string
+	SiteIcons  SiteIcons
+	Now        func() time.Time
+	Logger     *slog.Logger
+	System     SystemInfo
+	Health     HealthCollector
+	Readiness  Readiness
+	SyncErrors func() uint64
+	AssetDir   string
+	// ProfilePhotoDir is the private directory for administrator-set profile photos.
+	ProfilePhotoDir   string
 	AssetMu           *sync.Mutex
 	Backups           BackupOperations
 	Notifications     NotificationAdmin
@@ -295,6 +297,7 @@ type API struct {
 	readiness         Readiness
 	syncErrors        func() uint64
 	assetDir          string
+	photoDir          string
 	backups           BackupOperations
 	notifications     NotificationAdmin
 	notificationUsers NotificationUsers
@@ -382,6 +385,9 @@ var routePolicies = []RouteInfo{
 	{Method: "POST", Path: "/api/v1/admin/users/{id}/invitation", Admin: true, Recent: true},
 	{Method: "DELETE", Path: "/api/v1/admin/users/{id}/invitation", Admin: true, Recent: true},
 	{Method: "PATCH", Path: "/api/v1/admin/users/{id}/profile", Admin: true, Recent: true},
+	{Method: "PUT", Path: "/api/v1/admin/users/{id}/photo", Admin: true, Recent: true},
+	{Method: "DELETE", Path: "/api/v1/admin/users/{id}/photo", Admin: true, Recent: true},
+	{Method: "GET", Path: "/api/v1/profile-photos/{id}"},
 	{Method: "GET", Path: "/api/v1/admin/users/{id}/connections", Admin: true},
 	{Method: "DELETE", Path: "/api/v1/admin/users/{id}/connections/{cid}", Admin: true, Recent: true},
 	{Method: "GET", Path: "/api/v1/admin/system", Admin: true},
@@ -449,7 +455,7 @@ func New(opts Options) (*API, error) {
 	if opts.AssetMu == nil {
 		opts.AssetMu = &sync.Mutex{}
 	}
-	return &API{auth: opts.Auth, ids: opts.Identity, bm: opts.Bookmarks, lc: opts.LinkChecks, icons: opts.SiteIcons, now: opts.Now, log: opts.Logger, system: opts.System, health: opts.Health, readiness: opts.Readiness, syncErrors: opts.SyncErrors, assetDir: opts.AssetDir, backups: opts.Backups, notifications: opts.Notifications, notificationUsers: opts.NotificationUsers, updateCatalog: opts.UpdateCatalog, updateApply: opts.UpdateApply, assetMu: opts.AssetMu, security: opts.Security, alerts: opts.Alerts, networkPolicy: opts.NetworkPolicy, networkGate: opts.NetworkGate, geoip: opts.GeoIP, routes: append([]RouteInfo(nil), routePolicies...)}, nil
+	return &API{auth: opts.Auth, ids: opts.Identity, bm: opts.Bookmarks, lc: opts.LinkChecks, icons: opts.SiteIcons, now: opts.Now, log: opts.Logger, system: opts.System, health: opts.Health, readiness: opts.Readiness, syncErrors: opts.SyncErrors, assetDir: opts.AssetDir, photoDir: opts.ProfilePhotoDir, backups: opts.Backups, notifications: opts.Notifications, notificationUsers: opts.NotificationUsers, updateCatalog: opts.UpdateCatalog, updateApply: opts.UpdateApply, assetMu: opts.AssetMu, security: opts.Security, alerts: opts.Alerts, networkPolicy: opts.NetworkPolicy, networkGate: opts.NetworkGate, geoip: opts.GeoIP, routes: append([]RouteInfo(nil), routePolicies...)}, nil
 }
 
 func (a *API) Routes() []RouteInfo { return append([]RouteInfo(nil), a.routes...) }
@@ -544,7 +550,7 @@ func (a *API) authorize(rt RouteInfo, next http.Handler) http.Handler {
 }
 
 func (a *API) serve(w http.ResponseWriter, r *http.Request, rt RouteInfo) {
-	if a.serveBrandingAsset(w, r) || a.servePresentation(w, r) || a.serveSiteIcons(w, r) || a.serveBookmarks(w, r) || a.serveFolders(w, r) || a.serveTags(w, r) || a.serveShortcuts(w, r) || a.serveDuplicates(w, r) || a.serveLinkChecks(w, r) || a.serveTrash(w, r) || a.serveShares(w, r) || a.serveMe(w, r) || a.serveTokens(w, r) || a.serveConnections(w, r) || a.serveBackups(w, r) || a.serveUserNotifications(w, r) || a.serveAlerts(w, r) || a.serveNotifications(w, r) || a.serveUpdates(w, r) || a.serveSecurity(w, r) || a.serveNetworkPolicy(w, r) || a.serveGeoIP(w, r) || a.serveAccountAdmin(w, r) || a.serveAdmin(w, r) || a.serveTransfer(w, r) {
+	if a.serveBrandingAsset(w, r) || a.servePresentation(w, r) || a.serveSiteIcons(w, r) || a.serveBookmarks(w, r) || a.serveFolders(w, r) || a.serveTags(w, r) || a.serveShortcuts(w, r) || a.serveDuplicates(w, r) || a.serveLinkChecks(w, r) || a.serveTrash(w, r) || a.serveShares(w, r) || a.serveMe(w, r) || a.serveTokens(w, r) || a.serveConnections(w, r) || a.serveBackups(w, r) || a.serveUserNotifications(w, r) || a.serveAlerts(w, r) || a.serveNotifications(w, r) || a.serveUpdates(w, r) || a.serveSecurity(w, r) || a.serveNetworkPolicy(w, r) || a.serveGeoIP(w, r) || a.serveProfilePhotos(w, r) || a.serveAccountAdmin(w, r) || a.serveAdmin(w, r) || a.serveTransfer(w, r) {
 		return
 	}
 	server.WriteError(w, http.StatusNotFound, "not_found", "route not found")

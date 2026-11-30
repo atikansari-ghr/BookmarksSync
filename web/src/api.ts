@@ -71,22 +71,22 @@ export class Client {
   }
 
   /** Sends multipart form data without overriding its generated content type boundary. */
-  async uploadForm<T = unknown>(path: string, body: FormData): Promise<T> {
-    let res = await this.sendForm(path, body)
+  async uploadForm<T = unknown>(path: string, body: FormData, method: 'POST' | 'PUT' = 'POST'): Promise<T> {
+    let res = await this.sendForm(path, body, method)
     if (res.status === 403 && this.onReauth) {
       const err = await errorFrom(res.clone())
       if (err.code === 'reauthentication_required') {
         if (!(await this.onReauth())) throw new ApiError(0, CANCELLED, 'Cancelled.')
-        res = await this.sendForm(path, body)
+        res = await this.sendForm(path, body, method)
       }
     }
     return this.handle<T>(res)
   }
 
-  private sendForm(path: string, body: FormData) {
+  private sendForm(path: string, body: FormData, method: string) {
     const headers: Record<string, string> = { Accept: 'application/json' }
     if (this.csrf) headers['X-CSRF-Token'] = this.csrf
-    return fetch(path, { method: 'POST', headers, body, credentials: 'same-origin', cache: 'no-store' })
+    return fetch(path, { method, headers, body, credentials: 'same-origin', cache: 'no-store' })
   }
 
   /** Fetches a text document (bookmark export) with the session cookie. */
@@ -503,6 +503,8 @@ export interface AdminUser {
   createdAt: string
   lastSignInAt: string | null
   lastContactAt: string | null
+  /** Readable only by this account and administrators; changes with every new photo. */
+  photoUrl?: string | null
   invitation?: Invitation
   bookmarkCount: number
   folderCount: number

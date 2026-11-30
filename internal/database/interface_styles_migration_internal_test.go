@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// TestInterfaceStylesMigrationCarriesOverOldThemes upgrades a 0021 database with
-// personal and administrator-default themes. Migration 0022 must map each old theme
+// TestInterfaceStylesMigrationCarriesOverOldThemes upgrades a 0022 database with
+// personal and administrator-default themes. Migration 0023 must map each old theme
 // to a style and accent, keep the old rows, keep explicit newer choices, and leave
 // accounts without a theme on the Hybrid default (no rows).
 func TestInterfaceStylesMigrationCarriesOverOldThemes(t *testing.T) {
@@ -22,15 +22,15 @@ func TestInterfaceStylesMigrationCarriesOverOldThemes(t *testing.T) {
 	}
 	at := -1
 	for i, m := range ms {
-		if m.version == 22 {
+		if m.version == 23 {
 			at = i
 		}
 	}
 	if at < 0 {
-		t.Fatal("migration 0022 missing")
+		t.Fatal("migration 0023 missing")
 	}
 	if err := applyMigrations(ctx, db, ms[:at]); err != nil {
-		t.Fatalf("0021 schema: %v", err)
+		t.Fatalf("0022 schema: %v", err)
 	}
 	for _, q := range []string{
 		`INSERT INTO users(id, username, password_hash, is_admin, active, created_at) VALUES (1, 'classic', 'h', 0, 1, 1), (2, 'ocean', 'h', 0, 1, 1), (3, 'midnight', 'h', 0, 1, 1), (4, 'warm', 'h', 0, 1, 1), (5, 'none', 'h', 0, 1, 1), (6, 'chosen', 'h', 0, 1, 1)`,
