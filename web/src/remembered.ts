@@ -20,9 +20,14 @@ export interface RememberedAccount {
   hasPasskey: boolean
   /** Milliseconds since the epoch of the last sign-in from this browser. */
   lastUsed: number
+  /** Optional small local thumbnail (data: URL) of the profile photo. Never fetched for the picker. */
+  photo?: string
 }
 
 const hintPattern = /^[A-Za-z0-9_-]{43}$/ // 32 bytes, base64url without padding
+const photoPattern = /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$/
+const MAX_PHOTO_CHARS = 40_000
+const THUMB = 96
 
 function storage(kind: 'local' | 'session'): Storage | null {
   try {
@@ -39,7 +44,8 @@ function clean(value: unknown): RememberedAccount | null {
   if (typeof v.username !== 'string' || v.username === '' || v.username.length > 128) return null
   const fullName = typeof v.fullName === 'string' ? v.fullName.slice(0, 128) : ''
   const lastUsed = typeof v.lastUsed === 'number' && Number.isFinite(v.lastUsed) ? v.lastUsed : 0
-  return { hint: v.hint, username: v.username, fullName, hasPasskey: v.hasPasskey === true, lastUsed }
+  const photo = typeof v.photo === 'string' && v.photo.length <= MAX_PHOTO_CHARS && photoPattern.test(v.photo) ? v.photo : undefined
+  return { hint: v.hint, username: v.username, fullName, hasPasskey: v.hasPasskey === true, lastUsed, ...(photo ? { photo } : {}) }
 }
 
 /** The remembered accounts, most recently used first. Never throws. */
@@ -80,8 +86,11 @@ function saveRemembered(list: RememberedAccount[]): boolean {
  * Adds or refreshes an account and makes it the most recent. Beyond the cap the least
  * recently used entries are dropped, so eviction is predictable.
  */
-export function rememberAccount(entry: Omit<RememberedAccount, 'lastUsed'>, now = Date.now()): RememberedAccount[] {
-  const fresh = clean({ ...entry, lastUsed: now })
+export function rememberAccount(entry: Omit<RememberedAccount, 'lastUsed' | 'photo'> & { photo?: string | null }, now = Date.now()): RememberedAccount[] {
+  // photo: a data URL replaces the thumbnail, null removes it, undefined keeps the old one.
+  const previous = loadRemembered().find((a) => a.hint === entry.hint)
+  const photo = entry.photo === undefined ? previous?.photo : entry.photo ?? undefined
+  const fresh = clean({ ...entry, photo, lastUsed: now })
   if (!fresh) return loadRemembered()
   const list = [fresh, ...loadRemembered().filter((a) => a.hint !== fresh.hint)].slice(0, MAX_REMEMBERED)
   saveRemembered(list)
@@ -140,7 +149,7 @@ export async function afterSignIn(client: Client, state?: SessionState, remember
   try {
     const a = await client.request<RememberedAccountJSON>('GET', '/api/v1/auth/remembered-account', undefined, { reauth: false })
     const entry = { hint: a.accountHint, username: a.username, fullName: a.fullName ?? '', hasPasskey: a.hasPasskey === true }
-    if (intent || loadRemembered().some((r) => r.hint === entry.hint)) rememberAccount(entry)
+    if (intent || loadRemembered().some((r) => r.hint === entry.hint)) rememberAccount({ ...entry, photo: await photoThumbnail(client) })
   } catch {
     /* The sign-in itself already succeeded. */
   }
@@ -156,4 +165,31 @@ export function initials(a: Pick<RememberedAccount, 'fullName' | 'username'>): s
   const words = (a.fullName.trim() || a.username).split(/[\s._-]+/).filter(Boolean)
   const letters = words.length > 1 ? [words[0], words[words.length - 1]] : [words[0] ?? '?']
   return letters.map((w) => Array.from(w)[0] ?? '').join('').toUpperCase().slice(0, 2) || '?'
+}
+
+/**
+ * A small JPEG data URL of the signed-in account's photo, made while signed in so the
+ * picker never needs a photo endpoint. null when the account has no photo; undefined
+ * when it could not be made (the previous thumbnail, if any, is kept).
+ */
+export async function photoThumbnail(client: Client): Promise<string | null | undefined> {
+  try {
+    const me = await client.request<{ photoUrl?: string | null }>('GET', '/api/v1/me', undefined, { reauth: false })
+    if (!me.photoUrl) return null
+    const res = await fetch(me.photoUrl, { credentials: 'same-origin', cache: 'no-store' })
+    if (!res.ok || typeof createImageBitmap !== 'function') return undefined
+    const bitmap = await createImageBitmap(await res.blob())
+    const canvas = document.createElement('canvas')
+    canvas.width = THUMB
+    canvas.height = THUMB
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return undefined
+    const side = Math.min(bitmap.width, bitmap.height)
+    ctx.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, THUMB, THUMB)
+    bitmap.close?.()
+    const url = canvas.toDataURL('image/jpeg', 0.85)
+    return url.length <= MAX_PHOTO_CHARS && photoPattern.test(url) ? url : undefined
+  } catch {
+    return undefined
+  }
 }

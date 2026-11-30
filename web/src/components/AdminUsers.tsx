@@ -4,7 +4,7 @@ import { useApp } from '../context'
 import { Busy, CopyButton, Reveal, formatTime } from './common'
 import { Dialog } from './Dialog'
 import { Avatar } from './Avatar'
-import { PhotoCropper, PHOTO_TYPES, photoFileProblem, renderCrop, type Crop } from './PhotoCropper'
+import { PhotoUploadStep } from './PhotoCropper'
 
 const PAGE_SIZE = 25
 type Page = { users: AdminUser[]; page: number; limit: number; hasMore: boolean }
@@ -328,7 +328,7 @@ function ManageUserDialog({ user, self, onChanged, onClose }: { user: AdminUser;
   let body: ReactNode
   switch (step) {
     case 'photo':
-      body = <PhotoStep user={user} onCancel={() => go('menu')} onSaved={() => { onChanged(); go('menu'); setNotice('Photo saved.') }} />
+      body = <PhotoUploadStep userId={user.id} label={`Photo for ${user.username}`} onCancel={() => go('menu')} onSaved={() => { onChanged(); go('menu'); setNotice('Photo saved.') }} />
       break
     case 'photo-remove-confirm':
       body = <>
@@ -435,66 +435,6 @@ function ManageUserDialog({ user, self, onChanged, onClose }: { user: AdminUser;
       {notice && <p className="notice" role="status">{notice}</p>}
       {body}
     </Dialog>
-  )
-}
-
-/** Choose an image, position it in the round crop, and upload only the cropped square. */
-function PhotoStep({ user, onCancel, onSaved }: { user: AdminUser; onCancel: () => void; onSaved: () => void }) {
-  const { client } = useApp()
-  const input = useRef<HTMLInputElement>(null)
-  const hint = useId()
-  const [src, setSrc] = useState<string | null>(null)
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const current = useRef<{ image: HTMLImageElement | null; crop: Crop | null }>({ image: null, crop: null })
-  const [ready, setReady] = useState(false)
-
-  useEffect(() => () => { if (src) URL.revokeObjectURL(src) }, [src])
-  useEffect(() => { input.current?.focus() }, [])
-
-  const changed = useCallback((image: HTMLImageElement | null, crop: Crop | null) => {
-    current.current = { image, crop }
-    setReady(Boolean(image && crop))
-  }, [])
-
-  function choose(file: File | undefined) {
-    setError('')
-    if (!file) return
-    const problem = photoFileProblem(file)
-    if (problem) { setError(problem); return }
-    setReady(false)
-    setSrc(URL.createObjectURL(file))
-  }
-
-  async function save() {
-    const { image, crop } = current.current
-    if (!image || !crop) return
-    setBusy(true); setError('')
-    try {
-      const blob = await renderCrop(image, crop)
-      const form = new FormData()
-      form.append('photo', blob, 'photo.png')
-      await client.uploadForm<AdminUser>(`/api/v1/admin/users/${user.id}/photo`, form, 'PUT')
-      onSaved()
-    } catch (e) {
-      if (!isCancelled(e)) setError(e instanceof ApiError ? serverMessage(e, 'The photo could not be saved.') : 'The photo could not be prepared in this browser. Try another image.')
-    } finally { setBusy(false) }
-  }
-
-  return (
-    <div className="stack compact">
-      <div className="field">
-        <label htmlFor={`${hint}-file`}>{src ? 'Choose a different image' : 'Choose an image'}</label>
-        <input ref={input} id={`${hint}-file`} type="file" accept={PHOTO_TYPES.join(',')} aria-describedby={hint} onChange={(e) => { choose(e.target.files?.[0]); e.target.value = '' }} />
-        <small id={hint} className="muted">PNG, JPEG or WebP. Only the part inside the circle is saved, at up to 512 × 512 pixels, with location and camera data removed.</small>
-      </div>
-      {src && <PhotoCropper key={src} src={src} label={`Photo for ${user.username}`} onChange={changed} onError={(m) => { setError(m); setSrc(null) }} />}
-      {error && <p className="error" role="alert">{error}</p>}
-      <div className="actions">
-        <button type="button" className="btn ghost" onClick={onCancel}>Back</button>
-        <button type="button" className="btn primary" disabled={!ready || busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Save photo'}</button>
-      </div>
-    </div>
   )
 }
 

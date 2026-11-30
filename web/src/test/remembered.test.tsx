@@ -225,3 +225,20 @@ describe('remembered account storage', () => {
     expect(initials({ fullName: '', username: 'carol' })).toBe('C')
   })
 })
+
+describe('remembered account thumbnails', () => {
+  const hint = 'A'.repeat(43)
+  const thumb = 'data:image/jpeg;base64,' + 'QUJD'.repeat(20)
+  it('keeps a valid local thumbnail, replaces or removes it, and drops anything else', () => {
+    rememberAccount({ hint, username: 'alice', fullName: 'Alice', hasPasskey: true, photo: thumb })
+    expect(loadRemembered()[0].photo).toBe(thumb)
+    rememberAccount({ hint, username: 'alice', fullName: 'Alice', hasPasskey: true })
+    expect(loadRemembered()[0].photo).toBe(thumb)
+    rememberAccount({ hint, username: 'alice', fullName: 'Alice', hasPasskey: true, photo: null })
+    expect(loadRemembered()[0].photo).toBeUndefined()
+    for (const bad of ['https://evil.example/x.png', 'data:image/svg+xml;base64,PHN2Zz4=', 'data:image/jpeg;base64,' + 'A'.repeat(50_000)]) {
+      rememberAccount({ hint, username: 'alice', fullName: 'Alice', hasPasskey: true, photo: bad })
+      expect(loadRemembered()[0].photo).toBeUndefined()
+    }
+  })
+})

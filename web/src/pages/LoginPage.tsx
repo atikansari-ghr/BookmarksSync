@@ -198,7 +198,7 @@ export function LoginPage() {
               <li key={a.hint} className="remembered-item">
                 <button type="button" className="remembered-account" disabled={busy !== ''} onClick={() => choose(a)}
                   aria-label={`Sign in as ${name}${a.fullName ? ` (${a.username})` : ''}`}>
-                  <span className="remembered-avatar" aria-hidden="true">{initials(a)}</span>
+                  <span className={a.photo ? 'remembered-avatar has-photo' : 'remembered-avatar'} aria-hidden="true">{a.photo ? <img src={a.photo} alt="" /> : initials(a)}</span>
                   <span className="remembered-names">
                     <span className="remembered-name">{name}</span>
                     {a.fullName ? <span className="remembered-login">{a.username}</span> : null}
