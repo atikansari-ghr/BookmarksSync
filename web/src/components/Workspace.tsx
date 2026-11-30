@@ -5,6 +5,7 @@ import { useApp } from '../context'
 import { ADMIN_NAV, BOOKMARKS_NAV, workspaceOf, type NavKey } from '../shell/nav'
 import { Footer } from './common'
 import { BookmarkLogo } from './icons'
+import { AlertBell } from './AlertBell'
 
 /**
  * The signed-in frame for both workspaces (spec section 4): My Bookmarks and
@@ -163,7 +164,7 @@ export function Workspace({ current, title, subtitle, actions, children }: {
             <h1>{denied ? 'Administrators only' : title}</h1>
             <p className="muted">{denied ? 'Your account does not have administration access.' : subtitle}</p>
           </div>
-          {!denied && actions && <div className="ws-head-actions">{actions}</div>}
+          {!denied && <div className="ws-head-actions">{actions}<AlertBell /></div>}
         </header>
         <main id="ws-content" className="ws-main" tabIndex={-1}>
           {denied ? (

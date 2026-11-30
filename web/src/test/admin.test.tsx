@@ -45,6 +45,10 @@ function adminRoutes(): Record<string, Route> {
     'POST /api/v1/admin/notifications/test': { status: 200, body: { status: 'ok' } },
     'GET /api/v1/admin/site-icons': { status: 200, body: { enabled: false, origins: 4, cached: 2, missing: 1, blocked: 1, pending: 0, due: 0, cacheBytes: 2048, fetchAttempts: 0, lastScanAt: null, lastFullScanAt: null, lastRefreshAt: null } },
     'PATCH /api/v1/admin/site-icons': { status: 200, body: { enabled: true, origins: 4, cached: 2, missing: 1, blocked: 1, pending: 0, due: 0, cacheBytes: 2048, fetchAttempts: 0, lastScanAt: null, lastFullScanAt: null, lastRefreshAt: null } },
+    'GET /api/v1/admin/security/settings': { status: 200, body: { settings: { failureThreshold: 20, failureWindowMinutes: 60, blockMinutes: 60, auditRetentionDays: 365, trafficEnabled: true, trafficRetentionDays: 90 }, auditKeptForever: false } },
+    'GET /api/v1/admin/security/blocks': { status: 200, body: { items: [], yourAddress: '192.0.2.99' } },
+    'GET /api/v1/admin/security/audit': { status: 200, body: { items: [], nextBefore: null, retentionDays: 365 } },
+    'GET /api/v1/admin/security/traffic': { status: 200, body: { summary: { from: '2026-11-20T12:00:00Z', to: '2026-11-21T12:00:00Z', total: 0, byCategory: [], byStatus: [], byDecision: [], byCountry: [], syncErrors: 0, hourly: [], authOutcomes: {} }, recorder: { enabled: true, recordedRequests: 0, droppedRequests: 0, pendingKeys: 0, flushes: 0, flushErrors: 0, lastFlushMillis: 0, failureAuditDropped: 0, trackedAddresses: 0, activeBlocksCached: 0 } } },
     'POST /api/v1/admin/site-icons/refresh': { status: 202, body: { queued: 1 } },
     'GET /api/v1/admin/backups/destinations/0123456789abcdef0123456789abcdef/recovery-key': { status: 200, body: { recoveryKey: 'a'.repeat(64) } },
     'PUT /api/v1/admin/backups/schedule': { status: 200, body: { schedule: { weeklyEnabled: true, monthlyEnabled: false, timezone: 'Asia/Riyadh', weeklyDay: 0, weeklyHour: 3, weeklyMinute: 0, monthlyDay: 1, monthlyHour: 4, monthlyMinute: 0, weeklyRetention: 8, monthlyRetention: 12 } } },
@@ -78,11 +82,20 @@ describe('admin workspace', () => {
     expect(within(backups).getByText('1 enabled')).toBeInTheDocument()
     const updates = screen.getByRole('heading', { name: 'Updates' }).closest('section') as HTMLElement
     expect(await within(updates).findByText('Update available')).toBeInTheDocument()
-    // The blocks request has no route here: its card reports the failure alone.
     const security = screen.getByRole('heading', { name: 'Security' }).closest('section') as HTMLElement
-    expect(await within(security).findByRole('alert')).toBeInTheDocument()
+    expect(await within(security).findByText('Blocked addresses')).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: 'Administration' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('reports a failing overview card on its own', async () => {
+    const routes = adminRoutes()
+    routes['GET /api/v1/admin/security/blocks'] = err(503, 'not_configured', 'security protection is not configured')
+    mockServer(routes)
+    render(<App />)
+    const security = (await screen.findByRole('heading', { name: 'Security' })).closest('section') as HTMLElement
+    expect(await within(security).findByRole('alert')).toHaveTextContent('security protection is not configured')
+    expect(await screen.findByText('12%')).toBeInTheDocument()
   })
 
   it('lists accounts and administrative activity on their own pages', async () => {
@@ -92,7 +105,7 @@ describe('admin workspace', () => {
     expect(await screen.findByText('sam')).toBeInTheDocument()
     expect(screen.getByText('2 KB')).toBeInTheDocument()
     unmount()
-    go('/admin/activity')
+    go('/admin/activity#admin')
     render(<App />)
     expect(await screen.findByText('User created')).toBeInTheDocument()
   })
@@ -337,7 +350,8 @@ describe('admin workspace', () => {
     await user.click(screen.getByRole('button', { name: 'Next' }))
     expect(await screen.findByText('lee')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
-    expect(api.find('GET', '/api/v1/admin/users').map((call) => [call.query.get('page'), call.query.get('limit')])).toEqual([['0', '25'], ['1', '25']])
+    // The page also loads account names (limit 200) for the sign-in protection and audit cards.
+    expect(api.find('GET', '/api/v1/admin/users').filter((call) => call.query.get('limit') !== '200').map((call) => [call.query.get('page'), call.query.get('limit')])).toEqual([['0', '25'], ['1', '25']])
   })
 
   it('saves branding preferences', async () => {

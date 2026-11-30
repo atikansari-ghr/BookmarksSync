@@ -6,11 +6,14 @@ import { AdminBackups } from '../components/AdminBackups'
 import { AdminNetworkPolicy } from '../components/AdminNetworkPolicy'
 import { AdminGeoDatabase } from '../components/AdminGeoDatabase'
 import { AdminNotifications } from '../components/AdminNotifications'
+import { AdminAlerts } from '../components/AdminAlerts'
 import { AdminSiteIcons } from '../components/AdminSiteIcons'
 import { AdminUpdates } from '../components/AdminUpdates'
 import { AdminUsers } from '../components/AdminUsers'
 import { useApp } from '../context'
 import type { NavKey } from '../shell/nav'
+import { AdminSecurityProtection } from '../components/AdminSecurityProtection'
+import { AdminActivityTraffic } from '../components/AdminActivityTraffic'
 
 type AdminUser = { id: number; username: string; active: boolean; isAdmin: boolean; bookmarkCount: number; folderCount: number; storageBytes: number; connectionCount: number; themeDefault?: string | null; styleDefault?: string | null }
 type BackupSummary = { schedule?: { weeklyEnabled: boolean; monthlyEnabled: boolean }; destinations?: { enabled: boolean }[]; runs?: { state: string; startedAt: string }[] }
@@ -55,8 +58,8 @@ function Admin({ section }: { section: AdminSection }) {
     case 'overview': return <Overview />
     case 'users': return <AdminUsers />
     case 'security': return <SecurityAccess />
-    case 'activity': return <ActivityLog />
-    case 'notifications': return <AdminNotifications />
+    case 'activity': return <ActivityTraffic />
+    case 'notifications': return <NotificationsAdmin />
     case 'backups': return <AdminBackups />
     case 'updates': return <AdminUpdates />
     case 'settings': return <Settings />
@@ -64,15 +67,56 @@ function Admin({ section }: { section: AdminSection }) {
 }
 
 function SecurityAccess() {
-  const [tab, setTab] = useState<'policy' | 'geodb'>('policy')
+  const names = useAccountNames()
+  const [tab, setTab] = useHashTab(['policy', 'geodb', 'protection'] as const)
   return <>
-    <Tabs label="Security and access" value={tab} onChange={setTab} tabs={[{ value: 'policy', label: 'Access policy' }, { value: 'geodb', label: 'Country database' }]} />
-    <TabPanel value={tab}>{tab === 'policy' ? <AdminNetworkPolicy /> : <AdminGeoDatabase />}</TabPanel>
+    <Tabs label="Security and access" value={tab} onChange={setTab} tabs={[{ value: 'policy', label: 'Access policy' }, { value: 'geodb', label: 'Country database' }, { value: 'protection', label: 'Sign-in protection' }]} />
+    <TabPanel value={tab}>{tab === 'policy' ? <AdminNetworkPolicy /> : tab === 'geodb' ? <AdminGeoDatabase /> : <AdminSecurityProtection accountNames={names} />}</TabPanel>
   </>
 }
 
+function ActivityTraffic() {
+  const names = useAccountNames()
+  const [tab, setTab] = useHashTab(['traffic', 'admin'] as const)
+  return <>
+    <Tabs label="Activity and traffic" value={tab} onChange={setTab} tabs={[{ value: 'traffic', label: 'Audit & traffic' }, { value: 'admin', label: 'Administrator changes' }]} />
+    <TabPanel value={tab}>{tab === 'traffic' ? <AdminActivityTraffic accountNames={names} /> : <ActivityLog />}</TabPanel>
+  </>
+}
+
+function NotificationsAdmin() {
+  const [tab, setTab] = useHashTab(['delivery', 'alerts'] as const)
+  return <>
+    <Tabs label="Notifications" value={tab} onChange={setTab} tabs={[{ value: 'delivery', label: 'Email & Telegram' }, { value: 'alerts', label: 'Administrator alerts' }]} />
+    <TabPanel value={tab}>{tab === 'delivery' ? <AdminNotifications /> : <AdminAlerts />}</TabPanel>
+  </>
+}
+
+/** A tab that can be linked to with #name and keeps the address in step. */
+function useHashTab<T extends string>(values: readonly T[]): [T, (v: T) => void] {
+  const fromHash = window.location.hash.slice(1) as T
+  const [tab, setTab] = useState<T>(values.includes(fromHash) ? fromHash : values[0])
+  const choose = (v: T) => {
+    setTab(v)
+    window.history.replaceState(null, '', window.location.pathname + window.location.search + (v === values[0] ? '' : `#${v}`))
+  }
+  return [tab, choose]
+}
+
+/** Account names by id, so audit and block lists can name accounts (empty until loaded). */
+function useAccountNames() {
+  const { client } = useApp()
+  const [names, setNames] = useState<Record<number, string>>({})
+  useEffect(() => {
+    let live = true
+    loadAllUsers(client).then((u) => { if (live) setNames(Object.fromEntries(u.map((x) => [x.id, x.username]))) }).catch(() => undefined)
+    return () => { live = false }
+  }, [client])
+  return names
+}
+
 function Settings() {
-  const [tab, setTab] = useState<'signin' | 'icons'>('signin')
+  const [tab, setTab] = useHashTab(['signin', 'icons'] as const)
   return <>
     <Tabs label="Appearance and settings" value={tab} onChange={setTab} tabs={[{ value: 'signin', label: 'Sign-in page' }, { value: 'icons', label: 'Site icons' }]} />
     <TabPanel value={tab}>{tab === 'signin' ? <Branding /> : <AdminSiteIcons />}</TabPanel>
@@ -202,6 +246,9 @@ function Branding() {
     }).finally(() => { if (live) setBusy(false) })
     return () => { live = false }
   }, [client])
+
+  // Account names label the sign-in protection and audit cards. Loaded on their own so a
+  // failure here only leaves raw account ids in those cards instead of breaking the page.
 
   function setBrand(key: string, value: string) { setBranding((prev) => ({ ...prev, [key]: value })); setNotice('') }
   async function saveBranding(e: FormEvent) {
