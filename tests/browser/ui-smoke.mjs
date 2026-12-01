@@ -292,12 +292,15 @@ async function main() {
     must(new URL(otherPage.url()).pathname === '/dashboard', 'an administrator returns to the last-used workspace (My Bookmarks)', otherPage.url())
     await page.reload()
     await security()
+    // Sessions live on their own tab of the account page.
+    await page.getByRole('tab', { name: 'Sessions' }).click()
     const sessions = page.getByRole('region', { name: 'Active sessions' })
     await sessions.getByRole('button', { name: 'Sign out UI-Smoke Other Device' }).click()
     await page.getByRole('status').filter({ hasText: 'Session signed out.' }).waitFor()
     const otherStatus = await otherPage.evaluate(async () => (await fetch('/api/v1/auth/session')).status)
     must(otherStatus === 401, 'revoked session is signed out on the other device', `status ${otherStatus}`)
     await other.close()
+    await page.getByRole('tab', { name: 'Security' }).click()
 
     step = 'passkey'
     // 4. Add a passkey, sign out, sign in with it.
