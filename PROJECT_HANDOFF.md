@@ -79,9 +79,12 @@ Browser UI / Floccus extension
 | `internal/updates/` | Release catalog and protected update requests |
 | `internal/server/`, `internal/health/`, `internal/version/` | HTTP infrastructure, probes, build identity |
 | `internal/securefile/` | Private-file support |
+| `internal/help/`, `docs/guides/` | Bundled Help & Guides: Markdown guides with front matter, embedded via `docs/guides/embed.go`; admin guides served only to active admins |
 | `internal/webui/static/` | Committed UI build embedded in the binary |
-| `web/src/` | React app: `shell/` navigation, `components/Workspace.tsx`, pages, sections, tests |
+| `web/src/` | React app: `shell/` navigation, `components/Workspace.tsx`, pages, sections, `help/` (guides, tooltips, popups, walkthroughs), `viewCache.ts`, tests |
 | `tests/browser/` | Stock-Floccus, sign-in, UI, offline and native Firefox harnesses |
+| `scripts/privacy_check.py` | CI privacy and secret check over tracked files; reviewed exceptions in `scripts/privacy-allowlist.txt` |
+| `tests/perf/`, `tests/browser/screenshots.mjs` | Organizer timing scripts; documentation screenshots on a disposable demo server (then `scripts/optimize_screenshots.py`) |
 | `scripts/debian/`, `scripts/docker/` | Lifecycle, restore, GeoLite, update workers and their regression tests |
 | `api/openapi.yaml` | `/api/v1` contract (checked by `TestOpenAPIContractsMatchHandlerEdgeCases`) |
 | `.github/workflows/ci.yml` | Checks on every PR; on `main` also publishes the GHCR image and a `build-<sha>` prerelease |
@@ -97,7 +100,11 @@ One sign-in, two shells. **Administration** (admins only): Overview, Users, Secu
 
 ### Bookmarks
 
-Canonical roots, folders, ordered placements, drag and drop, multi-select, search, Favorites, duplicates, Trash, HTML/XBEL import and export, shares with view/edit enforcement, public-only link checks. Tag manager with rename, merge, delete and bulk assignment, all previewed and scoped. Personal keyword shortcuts (fixed aliases and search templates). Optional background site icons, off by default.
+Canonical roots, folders, ordered placements, drag and drop, multi-select, search, Favorites, duplicates, Trash, HTML/XBEL import and export, shares with view/edit enforcement, public-only link checks. Tag manager with rename, merge, delete and bulk assignment, all previewed and scoped. Personal keyword shortcuts (fixed aliases and search templates). Optional background site icons, off by default. The organizer keeps a session-memory view cache (bound to user, session and role) so a return to Bookmarks shows the last view at once and refreshes it in the background.
+
+### Help & Guides
+
+`/help` in both workspaces: searchable guides from `docs/guides` (one source for the app and the repository), page help buttons (*Learn more*, *Show me how*), info tooltips and read-only walkthroughs that target `data-tour` attributes. Admin guides and search hits are filtered server-side. The first-login intro is dismissed per user (`ui.help-intro-dismissed`). When a screen changes, update its guide, its `data-tour` targets and the screenshots.
 
 ### Identity and accounts
 
@@ -134,6 +141,9 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o dist/bookmarksync-linux-amd64 
 
 # web (regenerates internal/webui/static)
 cd web && npm ci && npm run typecheck && npm test && npm run build
+
+# privacy check (also in CI)
+python3 -I scripts/privacy_check.py
 
 # browser harness
 cd tests/browser && npm ci && npm test && npm run test:firefox
@@ -202,16 +212,15 @@ curl -fsS https://<public-origin>/api/v1/version
 
 ## 9. Evidence and outstanding work
 
-Current evidence: [docs/ACCEPTANCE_EVIDENCE.md](docs/ACCEPTANCE_EVIDENCE.md) (2026-11-30, `a3567e7`) and the [implementation review](IMPLEMENTATION_REVIEW.md). Earlier dated records: [2026-11-24](docs/verification-2026-11-24.md), [2026-11-25](docs/verification-2026-11-25.md), [2026-11-26](docs/verification-2026-11-26.md).
+Current evidence: [docs/ACCEPTANCE_EVIDENCE.md](docs/ACCEPTANCE_EVIDENCE.md) (2026-11-30, `a3567e7`; follow-up in section 7, 2026-12-01) and the [implementation review](IMPLEMENTATION_REVIEW.md). Earlier dated records: [2026-11-24](docs/verification-2026-11-24.md), [2026-11-25](docs/verification-2026-11-25.md), [2026-11-26](docs/verification-2026-11-26.md).
 
 Still open, in rough priority order:
 
-1. **Deploy** `main` (PRs #18 to #21, migration 0024) to the LXC with the usual backup first.
-2. **Owner inputs:** MaxMind account ID and licence key on the live server; SMTP and Telegram provider settings; a physical passkey; Google and Authentik tenants.
-3. **Owner PC runs:** tag round trip (case 2b) and the sync matrix in Edge, Brave, branded Chrome and native Firefox; Floccus profile update after an account rename.
-4. **Operations:** a real attested `maintain.sh upgrade` from a GHCR digest on a disposable Compose project, including a replacement that fails readiness; independent Debian and Docker installation from a published build.
-5. **Decisions for the owner:** whether to soften browser URL-edit tag loss on the server; whether site icons should be on by default; WebP site icons.
-6. **Quality:** a full keyboard and screen-reader pass; a background-overhead measurement for traffic analytics.
+1. **Owner inputs:** MaxMind account ID and licence key on the live server; SMTP and Telegram provider settings; a physical passkey; Google and Authentik tenants.
+2. **Owner PC runs:** tag round trip (case 2b) and the sync matrix in Edge, Brave, branded Chrome and native Firefox; Floccus profile update after an account rename.
+3. **Operations:** a real attested `maintain.sh upgrade` from a GHCR digest on a disposable Compose project, including a replacement that fails readiness; independent Debian and Docker installation from a published build.
+4. **Decisions for the owner:** whether to soften browser URL-edit tag loss on the server; whether site icons should be on by default; WebP site icons.
+5. **Quality:** a full keyboard and screen-reader pass; a background-overhead measurement for traffic analytics.
 
 ## 10. Working with coding apps
 

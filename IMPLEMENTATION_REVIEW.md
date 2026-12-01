@@ -2,7 +2,7 @@
 
 Review package for the enhancement specification (sections 3 to 17), prepared 2026-11-30. It describes what is on `main`, how each requirement was met, what evidence exists and what is still open. Detailed per-check evidence, commands and screenshots are in [docs/ACCEPTANCE_EVIDENCE.md](docs/ACCEPTANCE_EVIDENCE.md).
 
-Nothing here claims readiness beyond the evidence. Rows marked BLOCKED or NOT RUN in the evidence file are open. Updated after PR #21 (`main` at `3af27c8`, schema 24).
+Nothing here claims readiness beyond the evidence. Rows marked BLOCKED or NOT RUN in the evidence file are open. Updated after PR #21 (`main` at `3af27c8`, schema 24), and for the 2026-12-01 follow-up in section 11.
 
 ## 1. Summary
 
@@ -212,3 +212,28 @@ Backup file names, checksums, host addresses and aggregates are private and kept
 | Full keyboard and screen-reader audit | NOT RUN | Manual pass over both workspaces |
 | Browser URL edits drop server tags | Known client behaviour | Edit a URL in the browser, sync, and see the tags gone on the new record. Owner decision on a server-side heuristic |
 | WebP site icons | Not supported | A site that serves only a WebP icon shows the letter badge |
+
+## 11. Follow-up enhancement (2026-12-01)
+
+Scope: performance with a cached view, interface refinement, the Users table, the profile summary, stock-Floccus sync, a privacy clean-up, real documentation screenshots and bundled Help & Guides. No migration (schema stays 24). Evidence, measurements and exact check results: [ACCEPTANCE_EVIDENCE.md section 7](docs/ACCEPTANCE_EVIDENCE.md#7-follow-up-enhancement-2026-12-01-performance-refinement-privacy-and-help--guides).
+
+| Requirement | Files | Notes |
+| --- | --- | --- |
+| PERF: listings | `internal/bookmarks/{folders,items}.go`, `internal/api/api_resource_handlers.go`, `api/openapi.yaml` | Folder tree no longer reads every placement; folder listings start from the folder's placements. Tree 13.6 to 1.6 ms, listing 14.9 to 2.3 ms at 10,000 bookmarks. New `sort=position` and `/folders?bookmarks=true` keep sync order when reordering |
+| PERF: cached return | `web/src/viewCache.ts`, `web/src/pages/OrganizerPage.tsx`, `web/src/sections/{SiteIcon,useScopes}.ts*` | Warm return 91 to 30 ms with no network wait; a folder switch never shows the previous folder's rows; refresh failures say so |
+| UI and USERS | `web/src/refine.css`, `web/src/components/AdminUsers.tsx` | One selected style (fill, accent border, heavier text) with a separate focus ring; aligned table that turns into labelled cards below 1100 px |
+| PROFILE | `web/src/pages/SecurityPage.tsx`, `web/src/sections/Profile.tsx` | Summary above Security, Sessions and Appearance tabs. Users see it read-only; edits stay on admin-only, recent-auth routes |
+| SYNC | No adapter change; harness only | Stock Floccus 5.13.0 real sync, 20 of 20 checks in Chromium |
+| PRIVACY | `scripts/privacy_check.py`, `scripts/privacy-allowlist.txt`, CI step, sanitized fixtures and docs | History audited without rewriting it. The detailed audit is private |
+| DOCS | `tests/browser/screenshots.mjs`, `scripts/optimize_screenshots.py`, `docs/screenshots/` | 27 real screenshots with the demo identity on synthetic data |
+| HELP | `docs/guides/`, `internal/help/`, `internal/api/help.go`, `web/src/help/`, `data-tour` attributes in pages | 20 guides, search, page help, tooltips, popups, six walkthroughs |
+
+Security notes:
+
+- Admin guides, admin images and admin search results are only returned when the stored user is active and an administrator at request time, so a demoted session loses them at once. Article and image names are validated against the embedded index; there is no path input to the file system.
+- Guides are rendered by a small Markdown renderer that builds React elements. It never sets HTML, and links outside the app open with `rel="noopener noreferrer"`.
+- Walkthroughs only highlight and explain. They never click, type or change data.
+- The view cache lives in memory for the tab only. It is cleared on sign-out, account switch, 401 and revoked shares, and late responses from an earlier identity are dropped.
+- The privacy check masks matched values in its output, so CI logs never print a secret.
+
+Deployment of this follow-up: performed after merge by the deployment process, with a fresh verified backup first. Status is reported with the merge; private host details stay in the owner's notes.
