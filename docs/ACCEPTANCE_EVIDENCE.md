@@ -274,11 +274,11 @@ This section covers the follow-up specification: measured performance with a cac
 
 | Item | Value |
 | --- | --- |
-| Commits | `10af5ca` (folder listings), `8e91593` (cached view), `f3cc893` (selection states, Users, profile), `7285f8c` (privacy), `5f9323c` (Help & Guides), `566f4c2` (layout fixes, screenshot script), `8be766e` (screenshots) |
+| Commits | `10af5ca` (folder listings), `8e91593` (cached view), `f3cc893` (selection states, Users, profile), `7285f8c` (privacy), `5f9323c` (Help & Guides), `566f4c2` (layout fixes, screenshot script), `8be766e` (screenshots), then evidence, Docker context and UI smoke fixes |
 | Schema | Unchanged (24). No migration was added |
 | Host | Disposable cloud container, 4-core Xeon 2.30 GHz, Go 1.27.4, Node 22, Chromium 158.0.8127.36 (Playwright build 1243) |
 
-Checks run on `8be766e` on 2026-12-01:
+Checks run on `8be766e` on 2026-12-01 (the last three rows on `a9d6cd5`, after CI found the two gaps they fix):
 
 | Check | Result |
 | --- | --- |
@@ -293,6 +293,9 @@ Checks run on `8be766e` on 2026-12-01:
 | `python3 -I scripts/privacy_check.py` | PASS, 643 tracked files clean |
 | `node server-sync.mjs --browser=brave` with stock Floccus 5.13.0 (zip SHA-256 matches) on unbranded Chromium 158 | PASS, 20 of 20 checks |
 | `node screenshots.mjs` | PASS, 27 screenshots from build `566f4c2` |
+| `npm run ui` (real-browser sign-in and account-security smoke), after opening the Sessions tab in the test | PASS, 35 checks |
+| `npm run connect` (Login Flow consent and one-time credential) | PASS |
+| Docker build context includes the bundled guides (`.dockerignore`), checked by exporting the filtered context and building from it | PASS |
 
 ### 7.2 Performance, before and after
 
