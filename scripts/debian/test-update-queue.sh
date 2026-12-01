@@ -83,7 +83,7 @@ run_env() {
     BOOKMARKSYNC_TEST_RELEASE_JSON="${test_root}/release.json" BOOKMARKSYNC_TEST_FIXTURES="$fixtures" \
     BOOKMARKSYNC_TEST_SYSTEMCTL_LOG="${test_root}/systemctl.log" PATH="${test_root}/bin:${PATH}" "$@"
 }
-run_env BOOKMARKSYNC_PUBLIC_URL=https://bookmarks.example.com BOOKMARKSYNC_LISTEN=127.0.0.1:18081 bash "$installer" install >/dev/null
+run_env BOOKMARKSYNC_PUBLIC_URL=https://bookmarks.example.com BOOKMARKSYNC_LISTEN=127.0.0.1:18090 bash "$installer" install >/dev/null
 
 worker="${root}/usr/local/libexec/bookmarksync-update-queue-worker"
 queue="${root}/var/lib/bookmarksync-update-queue"

@@ -3,6 +3,7 @@ import { ApiError } from '../api'
 import { ACCENTS, appearanceSetting, STYLES, type Appearance } from '../appearance'
 import { Section } from '../components/common'
 import { useApp } from '../context'
+import { InfoTip } from '../help/InfoTip'
 
 /**
  * The personal interface style: Clean, Glass or Hybrid, an accent, light or dark,
@@ -34,7 +35,7 @@ export function AppearanceSection({ notify }: { notify: (message: string) => voi
     <Section title="Appearance" intro="Choose how both workspaces look for you. Your choice is saved to your account.">
       {error && <p className="error" role="alert">{error}</p>}
       <fieldset className="style-picker">
-        <legend>Style</legend>
+        <legend>Style <InfoTip label="interface styles" article="user/getting-started">Hybrid keeps Administration compact and solid and My Bookmarks translucent. Clean is solid everywhere, Glass translucent everywhere.</InfoTip></legend>
         {STYLES.map((s) => (
           <label key={s.value} className={appearance.style === s.value ? 'style-option selected' : 'style-option'}>
             <input type="radio" name="ui-style" value={s.value} checked={appearance.style === s.value} onChange={() => void change('style', s.value)} />

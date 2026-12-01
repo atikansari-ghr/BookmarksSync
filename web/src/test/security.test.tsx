@@ -28,8 +28,6 @@ function base(extra: Record<string, Route> = {}): Record<string, Route> {
   }
 }
 
-const section = (name: string) => screen.getByRole('region', { name })
-
 describe('security page', () => {
   beforeEach(() => go('/auth/security'))
 
@@ -47,6 +45,7 @@ describe('security page', () => {
       'GET /api/v1/auth/session': () => (signedOut ? err(401, 'unauthenticated') : { status: 200, body: sessionState() }),
       'GET /api/v1/auth/oidc/providers': err(404, 'not_found'),
     }))
+    go('/auth/security?tab=sessions')
     render(<App />)
     const user = userEvent.setup()
     expect(await screen.findByText('Signed in as')).toBeInTheDocument()
@@ -437,8 +436,15 @@ describe('security page', () => {
     expect(screen.getByRole('link', { name: 'Security & appearance' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('link', { name: 'Dashboard' })).toBeInTheDocument()
     expect(screen.queryByText(/administration/i, { selector: 'a,button,h2' })).not.toBeInTheDocument()
-    expect(section('Appearance')).toBeInTheDocument()
-    expect(section('Active sessions')).toBeInTheDocument()
+    // Security, Sessions and Appearance are tabs below the profile summary.
+    const tabs = screen.getByRole('tablist', { name: 'Account settings' })
+    expect(within(tabs).getByRole('tab', { name: 'Security' })).toHaveAttribute('aria-selected', 'true')
+    await userEvent.setup().click(within(tabs).getByRole('tab', { name: 'Appearance' }))
+    expect(await screen.findByRole('region', { name: 'Appearance' })).toBeInTheDocument()
+    expect(window.location.search).toBe('?tab=appearance')
+    await userEvent.setup().click(within(tabs).getByRole('tab', { name: 'Sessions' }))
+    expect(await screen.findByRole('region', { name: 'Active sessions' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Edit profile' })).not.toBeInTheDocument()
     // Connections have their own page now.
     expect(screen.queryByRole('region', { name: 'Floccus connections' })).not.toBeInTheDocument()
   })

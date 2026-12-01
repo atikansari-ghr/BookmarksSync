@@ -3,7 +3,7 @@ import type { WorkspaceKind } from '../appearance'
 export type NavKey =
   | 'dashboard' | 'bookmarks' | 'favorites' | 'shared' | 'trash'
   | 'tags' | 'shortcuts' | 'duplicates' | 'link-checks'
-  | 'connections' | 'alerts' | 'account'
+  | 'connections' | 'alerts' | 'account' | 'help'
   | 'admin' | 'admin-users' | 'admin-security' | 'admin-activity' | 'admin-notifications'
   | 'admin-backups' | 'admin-updates' | 'admin-settings'
 
@@ -29,6 +29,7 @@ export const BOOKMARKS_NAV: NavGroup[] = [
     { key: 'connections', to: '/connections', label: 'Connections' },
     { key: 'alerts', to: '/alerts', label: 'Notifications' },
     { key: 'account', to: '/account', label: 'Security & appearance' },
+    { key: 'help', to: '/help', label: 'Help & Guides' },
   ] },
 ]
 
@@ -43,6 +44,9 @@ export const ADMIN_NAV: NavGroup[] = [
     { key: 'admin-backups', to: '/admin/backups', label: 'Backups & Recovery' },
     { key: 'admin-updates', to: '/admin/updates', label: 'Updates' },
     { key: 'admin-settings', to: '/admin/settings', label: 'Appearance & Settings' },
+  ] },
+  { label: 'Help', items: [
+    { key: 'help', to: '/help', label: 'Help & Guides' },
   ] },
 ]
 

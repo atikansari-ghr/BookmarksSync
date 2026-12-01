@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest'
 import { afterEach, beforeEach, expect, vi } from 'vitest'
 import { cleanup } from '@testing-library/react'
 import { REMEMBERED_KEY, REMEMBER_INTENT_KEY } from '../remembered'
+import { viewCache } from '../viewCache'
 
 // The UI must never put anything (least of all auth secrets) into browser storage. The
 // only exception is the opt-in remembered-account picker (spec §6): its display list in
@@ -12,6 +13,8 @@ let storageCalls: string[] = []
 export const memoryStorage = new Map<string, string>()
 
 beforeEach(() => {
+  // Each test is a fresh page: no saved views from an earlier test.
+  viewCache.bind('')
   storageCalls = []
   memoryStorage.clear()
   vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (this: Storage, key: string) {

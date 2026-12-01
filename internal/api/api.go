@@ -91,6 +91,7 @@ type Bookmarks interface {
 	RemovePlacement(context.Context, bookmarks.Scope, int64, int64) error
 	SetFavorite(context.Context, bookmarks.Scope, int64, bool) error
 	FolderTree(context.Context, bookmarks.Scope, int64, int) ([]bookmarks.Node, error)
+	Children(context.Context, bookmarks.Scope, int64, int) ([]bookmarks.Node, error)
 	GetFolder(context.Context, bookmarks.Scope, int64) (bookmarks.Folder, error)
 	CreateFolder(context.Context, bookmarks.Scope, int64, string) (bookmarks.Folder, error)
 	UpdateFolder(context.Context, bookmarks.Scope, int64, *int64, *string) (bookmarks.Folder, error)
@@ -437,6 +438,12 @@ var routePolicies = []RouteInfo{
 	{Method: "GET", Path: "/api/v1/admin/security/traffic/export", Admin: true, Recent: true},
 	{Method: "GET", Path: "/api/v1/admin/alerts", Admin: true},
 	{Method: "PUT", Path: "/api/v1/admin/alerts", Admin: true, Recent: true},
+	{Method: "GET", Path: "/api/v1/help"},
+	{Method: "GET", Path: "/api/v1/help/search"},
+	{Method: "GET", Path: "/api/v1/help/user/articles/{slug}"},
+	{Method: "GET", Path: "/api/v1/help/admin/articles/{slug}", Admin: true},
+	{Method: "GET", Path: "/api/v1/help/user/images/{name}"},
+	{Method: "GET", Path: "/api/v1/help/admin/images/{name}", Admin: true},
 	{Method: "GET", Path: "/api/v1/auth/presentation", Public: true},
 	{Method: "GET", Path: "/api/v1/auth/presentation/assets/{id}", Public: true},
 }
@@ -552,7 +559,7 @@ func (a *API) authorize(rt RouteInfo, next http.Handler) http.Handler {
 }
 
 func (a *API) serve(w http.ResponseWriter, r *http.Request, rt RouteInfo) {
-	if a.serveBrandingAsset(w, r) || a.servePresentation(w, r) || a.serveSiteIcons(w, r) || a.serveBookmarks(w, r) || a.serveFolders(w, r) || a.serveTags(w, r) || a.serveShortcuts(w, r) || a.serveDuplicates(w, r) || a.serveLinkChecks(w, r) || a.serveTrash(w, r) || a.serveShares(w, r) || a.serveMe(w, r) || a.serveTokens(w, r) || a.serveConnections(w, r) || a.serveBackups(w, r) || a.serveUserNotifications(w, r) || a.serveAlerts(w, r) || a.serveNotifications(w, r) || a.serveUpdates(w, r) || a.serveSecurity(w, r) || a.serveNetworkPolicy(w, r) || a.serveGeoIP(w, r) || a.serveProfilePhotos(w, r) || a.serveAccountAdmin(w, r) || a.serveAdmin(w, r) || a.serveTransfer(w, r) {
+	if a.serveBrandingAsset(w, r) || a.servePresentation(w, r) || a.serveSiteIcons(w, r) || a.serveBookmarks(w, r) || a.serveFolders(w, r) || a.serveTags(w, r) || a.serveShortcuts(w, r) || a.serveDuplicates(w, r) || a.serveLinkChecks(w, r) || a.serveTrash(w, r) || a.serveShares(w, r) || a.serveMe(w, r) || a.serveTokens(w, r) || a.serveConnections(w, r) || a.serveBackups(w, r) || a.serveUserNotifications(w, r) || a.serveAlerts(w, r) || a.serveNotifications(w, r) || a.serveUpdates(w, r) || a.serveSecurity(w, r) || a.serveNetworkPolicy(w, r) || a.serveGeoIP(w, r) || a.serveProfilePhotos(w, r) || a.serveHelp(w, r) || a.serveAccountAdmin(w, r) || a.serveAdmin(w, r) || a.serveTransfer(w, r) {
 		return
 	}
 	server.WriteError(w, http.StatusNotFound, "not_found", "route not found")
@@ -679,7 +686,20 @@ func (a *API) serveBookmarks(w http.ResponseWriter, r *http.Request) bool {
 				}
 				fav = &v
 			}
-			items, err := a.bm.ListBookmarks(r.Context(), sc, bookmarks.ListQuery{Page: int(page), Limit: int(effective + 1), Offset: &offset, FolderID: folderID, URL: q.Get("url"), Search: strings.Fields(q.Get("q")), Tags: q["tag"], Favorite: fav})
+			byPosition := false
+			switch q.Get("sort") {
+			case "", "id":
+			case "position":
+				byPosition = true
+			default:
+				server.WriteError(w, 400, "invalid_request", "sort must be id or position")
+				return true
+			}
+			if byPosition && folderID == 0 {
+				server.WriteError(w, 400, "invalid_request", "sort=position requires a folder")
+				return true
+			}
+			items, err := a.bm.ListBookmarks(r.Context(), sc, bookmarks.ListQuery{Page: int(page), Limit: int(effective + 1), Offset: &offset, FolderID: folderID, URL: q.Get("url"), Search: strings.Fields(q.Get("q")), Tags: q["tag"], Favorite: fav, ByPosition: byPosition})
 			if err != nil {
 				writeDomainError(w, err)
 				return true

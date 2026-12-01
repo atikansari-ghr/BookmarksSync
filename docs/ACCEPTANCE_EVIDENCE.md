@@ -1,4 +1,4 @@
-# Enhancement acceptance evidence — 2026-11-30
+# Enhancement acceptance evidence — 2026-11-30, follow-up 2026-12-01
 
 This record maps every acceptance area in section 15 of the enhancement specification to the code, tests, screenshots and real-environment checks that exist for it. It is the evidence appendix for [IMPLEMENTATION_REVIEW.md](../IMPLEMENTATION_REVIEW.md).
 
@@ -245,7 +245,7 @@ PR #21 merged into `main` as `3af27c8` on 2026-11-30 with all CI jobs green on i
 
 ## 6. Screenshots
 
-All screenshots use synthetic accounts and data on disposable databases. Reduced copies are in [`docs/images/review/`](images/review/). Full-resolution originals, including phone and dark-mode variants for every feature, are kept in the project's review files.
+Screenshots for the 2026-12-01 follow-up are in [docs/screenshots](screenshots/README.md) (section 7). All screenshots use synthetic accounts and data on disposable databases. Reduced copies of the earlier set are in [`docs/images/review/`](images/review/). Full-resolution originals, including phone and dark-mode variants for every feature, are kept in the project's review files.
 
 | Screen | File |
 | --- | --- |
@@ -265,3 +265,74 @@ All screenshots use synthetic accounts and data on disposable databases. Reduced
 | Tag manager | [tags.jpg](images/review/tags.jpg) |
 | Shortcuts | [shortcuts.jpg](images/review/shortcuts.jpg) |
 | Activity & Traffic with protected exports | [activity-exports.jpg](images/review/activity-exports.jpg) |
+
+## 7. Follow-up enhancement (2026-12-01): performance, refinement, privacy and Help & Guides
+
+This section covers the follow-up specification: measured performance with a cached view, interface refinement, the Users table, the profile summary, a privacy clean-up and bundled Help & Guides. It was built on branch `claude/project-thread-6d9jhi` from `main` at `e76e7fe` and merged through one pull request.
+
+### 7.1 Source and checks
+
+| Item | Value |
+| --- | --- |
+| Commits | `10af5ca` (folder listings), `8e91593` (cached view), `f3cc893` (selection states, Users, profile), `7285f8c` (privacy), `5f9323c` (Help & Guides), `566f4c2` (layout fixes, screenshot script), `8be766e` (screenshots), then evidence, Docker context and UI smoke fixes |
+| Schema | Unchanged (24). No migration was added |
+| Host | Disposable cloud container, 4-core Xeon 2.30 GHz, Go 1.27.4, Node 22, Chromium 158.0.8127.36 (Playwright build 1243) |
+
+Checks run on `8be766e` on 2026-12-01 (the last three rows on `a9d6cd5`, after CI found the two gaps they fix):
+
+| Check | Result |
+| --- | --- |
+| `gofmt -l cmd internal` | Clean |
+| `go vet ./...` | PASS |
+| `go test -count=1 ./...` | PASS, 26 packages (3 without tests) |
+| `go test -race -count=1 ./internal/help ./internal/api ./internal/database` | PASS |
+| `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./cmd/bookmarksync` | PASS |
+| `npm run typecheck` and `npx vitest run` in `web/` | PASS, 21 files, 198 tests |
+| `npm run build` in `web/`, embedded build committed | PASS |
+| `npm test` in `tests/browser/` (harness unit tests) | PASS, 100 tests |
+| `python3 -I scripts/privacy_check.py` | PASS, 643 tracked files clean |
+| `node server-sync.mjs --browser=brave` with stock Floccus 5.13.0 (zip SHA-256 matches) on unbranded Chromium 158 | PASS, 20 of 20 checks |
+| `node screenshots.mjs` | PASS, 27 screenshots from build `566f4c2` |
+| `npm run ui` (real-browser sign-in and account-security smoke), after opening the Sessions tab in the test | PASS, 35 checks |
+| `npm run connect` (Login Flow consent and one-time credential) | PASS |
+| Docker build context includes the bundled guides (`.dockerignore`), checked by exporting the filtered context and building from it | PASS |
+
+### 7.2 Performance, before and after
+
+Measured with `tests/perf` (method in [tests/perf/README.md](../tests/perf/README.md)) on 10,000 synthetic bookmarks in about 300 folders, old and new builds side by side on loopback.
+
+| Request or interaction | Before | After |
+| --- | --- | --- |
+| Folder tree API, median (p95) | 13.6 ms (15.0) | 1.6 ms (1.7) |
+| Folder listing API, median (p95) | 14.9 ms (16.0) | 2.3 ms (2.5) |
+| Search and tags API | about 23 ms | unchanged |
+| Cold page load to first row, median (p95) | 139 ms (161) | 112 ms (128) |
+| Cold load with 150 ms simulated latency | 669 ms | 545 ms |
+| Warm return to Bookmarks, median | 91 ms, network needed 9 of 9 runs | 30 ms (p95 42), network needed 0 of 9 runs |
+| Folder switch | Previous folder's rows shown under the new heading | 16 ms, correct rows only |
+| Search, including 250 ms debounce | about 260 ms | about 260 ms |
+
+Search and tag lookups were not changed; they were already within budget at this size.
+
+### 7.3 Acceptance by area
+
+| Area | Evidence | Kind | Status |
+| --- | --- | --- | --- |
+| PERF: measure first | Baseline captured before any change; scripts committed under `tests/perf` | Local benchmark | PASS |
+| PERF: cached return with background refresh | `web/src/viewCache.ts`, `OrganizerPage.tsx`; `viewCache.test.tsx` | Vitest, real browser timing | PASS |
+| Cache safety | Cache is keyed by user, server session and role; cleared on sign-out, account switch, 401 and revoked shares; late responses discarded (`viewCache.test.tsx`) | Vitest | PASS |
+| Sync order kept by reordering | `sort=position`, `/folders?bookmarks=true`; `folder_order_test.go`, `folder_listing_test.go`. Fixes bookmarks moving behind folders on reorder | Go HTTP tests | PASS |
+| UI: selection states and controls | `refine.css`; screenshots `theme-*.png` | Screenshots | PASS |
+| USERS: aligned table, cards on phones | `AdminUsers.tsx`; `adminUsers.test.tsx`; [users-desktop](screenshots/users-desktop.png), [users-mobile](screenshots/users-mobile.png) | Vitest, screenshots | PASS |
+| PROFILE: summary above Security, Sessions, Appearance | `SecurityPage.tsx`, `Profile.tsx`; `security.test.tsx`; [profile-admin](screenshots/profile-admin.png), [profile-readonly](screenshots/profile-readonly.png) | Vitest, screenshots | PASS |
+| PROFILE: edits admin-only in UI and API | Read-only summary for users (`enrollment.test.tsx`, `profilePhoto.test.tsx`); API routes `/admin/users/{id}/profile` and `/photo` are admin and recent-auth only (`TestEveryRouteEnforcesItsAuthRules`, `TestProfilePhotoOnlyAdministratorsChangePhotos`) | Vitest, Go HTTP tests | PASS |
+| SYNC: stock Floccus only | Real server sync with official Floccus 5.13.0, 20 of 20 checks, Chromium only | Real browser | PASS (Chromium). Edge, Brave, branded Chrome, Firefox: NOT RUN |
+| PRIVACY: current tree | Host-specific addresses, workstation details and proxy detail replaced; `scripts/privacy_check.py` runs in CI | Script, CI | PASS |
+| PRIVACY: history audit | All branches, tags and pull-request heads scanned. No credentials, tokens, keys or image metadata found. Some low-sensitivity private network details remain in old commits. History was not rewritten, by rule. The detailed audit is private and not in Git | Script | PASS |
+| DOCS: real screenshots | 27 screenshots from a disposable server with the Atik Ansari demo identity (initials MAA) and synthetic data: [docs/screenshots](screenshots/README.md) | Real browser | PASS |
+| HELP: bundled, searchable guides | `docs/guides` (12 user, 8 admin), `internal/help`, `/api/v1/help*`; `content_test.go`, `help_test.go`, `help.test.tsx` | Go, Vitest | PASS |
+| HELP: role safety | Admin guides, images and search hits need a fresh active-admin check; users get 404 (`help_test.go`) | Go HTTP tests | PASS |
+| HELP: tooltips, popups, walkthroughs | `InfoTip`, `HelpDialog`, `PageHelp`, `Tour`; six read-only walkthroughs; Escape, navigation and modal close them | Vitest, screenshots | PASS |
+| Overlay placement | Flip and shift inside the viewport, resize and scroll tracking, fixed z-index scale; checked at 1280×800 and 390×844 | Screenshots | PASS |
+| Full keyboard and screen-reader audit | Not performed | — | NOT RUN |
+| Live deployment | See [IMPLEMENTATION_REVIEW.md](../IMPLEMENTATION_REVIEW.md) section 9 | Live | See there |

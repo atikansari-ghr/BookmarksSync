@@ -78,18 +78,18 @@ func TestGateUsesResolvedProxyAddressAndOnlyTrustedXFF(t *testing.T) {
 
 func TestGateRequiresExplicitManagementCIDRAndTrustedProxyChain(t *testing.T) {
 	trusted := []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}
-	management := []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("192.168.10.0/24")}
+	management := []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("172.20.30.0/24")}
 	gate := &Gate{TrustedProxies: trusted, ManagementCIDRs: management, LoadPolicy: func(context.Context) (Policy, error) { return DefaultPolicy(), nil }}
 	h := gate.Middleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
 	for _, tc := range []struct {
 		name, peer, xff string
 		want            int
 	}{
-		{"explicit direct management", "192.168.10.12:1", "", http.StatusNoContent},
+		{"explicit direct management", "172.20.30.12:1", "", http.StatusNoContent},
 		{"private but not configured", "192.168.11.12:1", "", http.StatusForbidden},
 		{"trusted proxy missing XFF", "10.0.0.9:1", "", http.StatusForbidden},
 		{"all XFF entries are proxies", "10.0.0.9:1", "10.0.0.8", http.StatusForbidden},
-		{"untrusted XFF cannot claim management", "198.51.100.9:1", "192.168.10.12", http.StatusForbidden},
+		{"untrusted XFF cannot claim management", "198.51.100.9:1", "172.20.30.12", http.StatusForbidden},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -132,11 +132,11 @@ func TestGateFailsClosedOnUnknownCountryAndUnavailablePolicy(t *testing.T) {
 
 func TestManagementCIDRRemainsAvailableWhenPolicyStoreFails(t *testing.T) {
 	called := false
-	gate := &Gate{ManagementCIDRs: []netip.Prefix{netip.MustParsePrefix("192.168.10.0/24")},
+	gate := &Gate{ManagementCIDRs: []netip.Prefix{netip.MustParsePrefix("172.20.30.0/24")},
 		LoadPolicy: func(context.Context) (Policy, error) { return Policy{}, errors.New("database unavailable") }}
 	h := gate.Middleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { called = true; w.WriteHeader(http.StatusNoContent) }))
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.RemoteAddr = "192.168.10.12:443"
+	req.RemoteAddr = "172.20.30.12:443"
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if !called || rec.Code != http.StatusNoContent {

@@ -70,7 +70,7 @@ function SecurityAccess() {
   const names = useAccountNames()
   const [tab, setTab] = useHashTab(['policy', 'geodb', 'protection'] as const)
   return <>
-    <Tabs label="Security and access" value={tab} onChange={setTab} tabs={[{ value: 'policy', label: 'Access policy' }, { value: 'geodb', label: 'Country database' }, { value: 'protection', label: 'Sign-in protection' }]} />
+    <div data-tour="security-tabs"><Tabs label="Security and access" value={tab} onChange={setTab} tabs={[{ value: 'policy', label: 'Access policy' }, { value: 'geodb', label: 'Country database' }, { value: 'protection', label: 'Sign-in protection' }]} /></div>
     <TabPanel value={tab}>{tab === 'policy' ? <AdminNetworkPolicy /> : tab === 'geodb' ? <AdminGeoDatabase /> : <AdminSecurityProtection accountNames={names} />}</TabPanel>
   </>
 }

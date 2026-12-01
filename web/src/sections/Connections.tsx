@@ -5,6 +5,7 @@ import { ConfirmDialog, Dialog } from '../components/Dialog'
 import { Busy, CopyButton, Reveal, Section, formatTime } from '../components/common'
 import type { Notify } from '../pages/SecurityPage'
 import { useLoad } from './useLoad'
+import { InfoTip } from '../help/InfoTip'
 
 interface Connection {
   id: number
@@ -94,7 +95,7 @@ export function ConnectionsSection({ notify, username }: { notify: Notify; usern
           <CopyButton text={secret} label="Copy app password" />
         </Reveal>
       ) : (
-        <form className="stack compact" onSubmit={create} noValidate>
+        <form className="stack compact" onSubmit={create} noValidate data-tour="connection-form">
           {error && <p className="error" role="alert">{error}</p>}
           <label className="field">
             <span>Connection name</span>
@@ -109,6 +110,7 @@ export function ConnectionsSection({ notify, username }: { notify: Notify; usern
               ))}
             </select>
           </label>
+          <div className="field-tip-row" data-tour="connection-access">
           <label className="field">
             <span>Access</span>
             <select value={mode} onChange={(e) => setMode(e.target.value)}>
@@ -116,6 +118,8 @@ export function ConnectionsSection({ notify, username }: { notify: Notify; usern
               <option value="view">Read only (download changes)</option>
             </select>
           </label>
+          <InfoTip label="connection access" article="user/floccus">Read and write lets Floccus send this browser's changes. Read only downloads changes and never sends any.</InfoTip>
+          </div>
           <button type="submit" className="btn primary" disabled={busy}>{busy ? 'Creating…' : 'Create connection'}</button>
         </form>
       )}
@@ -123,7 +127,7 @@ export function ConnectionsSection({ notify, username }: { notify: Notify; usern
       {load.state === 'error' && <p className="error" role="alert">Connections could not be loaded.</p>}
       {load.state === 'ready' && load.data.length === 0 && <p className="muted">No Floccus connections yet.</p>}
       {load.state === 'ready' && load.data.length > 0 && (
-        <ul className="list">
+        <ul className="list" data-tour="connection-list">
           {load.data.map((c) => (
             <li key={c.id} className="list-item">
               <div>

@@ -19,6 +19,9 @@ export interface AppContextValue {
   /** A one-time message passed with the last navigation (shown by the workspace frame). */
   notice: string
   presentation: PublicPresentation
+  /** True once settings show the person hasn't dismissed the Help & Guides introduction. */
+  helpIntro: boolean
+  dismissHelpIntro: () => void
   setPresentation: (v: PublicPresentation) => void
 }
 

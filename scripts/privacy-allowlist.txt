@@ -1,0 +1,14 @@
+# Reviewed exceptions for scripts/privacy_check.py: path-glob<TAB>substring.
+# Keep entries narrow; each one names why it is public on purpose.
+
+# Required Git author address (AGENTS.md commit rule), quoted where the rule is documented.
+AGENTS.md	atikansari@ansariz.biz
+PROJECT_HANDOFF.md	atikansari@ansariz.biz
+docs/design.md	atikansari@ansariz.biz
+docs/superpowers/plans/*	atikansari@ansariz.biz
+
+# Third-party copyright notices reproduced from upstream licences.
+THIRD_PARTY_NOTICES.md	@gmail.com
+
+# Floccus add-on identifier (a Firefox extension id, not a mailbox).
+tests/browser/*	floccus@handmadeideas.org

@@ -11,7 +11,7 @@ This file holds configuration context only: no passwords, tokens, private bookma
 | Project | BookmarksSync |
 | Owner | Atik Ansari |
 | Repository | <https://github.com/atikansari-ghr/BookmarksSync> (public) |
-| Local workspace | `D:\Projects\BookmarksSync` |
+| Local workspace | Your local clone (the owner's workstation path is in private notes) |
 | Working branch | `main` (feature branches merge into it by pull request) |
 | `main` at this update | `3af27c8` (PR #21); full evidence run on `a3567e7` |
 | Schema | `0024_access_rule_expiry.sql` |
@@ -79,9 +79,12 @@ Browser UI / Floccus extension
 | `internal/updates/` | Release catalog and protected update requests |
 | `internal/server/`, `internal/health/`, `internal/version/` | HTTP infrastructure, probes, build identity |
 | `internal/securefile/` | Private-file support |
+| `internal/help/`, `docs/guides/` | Bundled Help & Guides: Markdown guides with front matter, embedded via `docs/guides/embed.go`; admin guides served only to active admins |
 | `internal/webui/static/` | Committed UI build embedded in the binary |
-| `web/src/` | React app: `shell/` navigation, `components/Workspace.tsx`, pages, sections, tests |
+| `web/src/` | React app: `shell/` navigation, `components/Workspace.tsx`, pages, sections, `help/` (guides, tooltips, popups, walkthroughs), `viewCache.ts`, tests |
 | `tests/browser/` | Stock-Floccus, sign-in, UI, offline and native Firefox harnesses |
+| `scripts/privacy_check.py` | CI privacy and secret check over tracked files; reviewed exceptions in `scripts/privacy-allowlist.txt` |
+| `tests/perf/`, `tests/browser/screenshots.mjs` | Organizer timing scripts; documentation screenshots on a disposable demo server (then `scripts/optimize_screenshots.py`) |
 | `scripts/debian/`, `scripts/docker/` | Lifecycle, restore, GeoLite, update workers and their regression tests |
 | `api/openapi.yaml` | `/api/v1` contract (checked by `TestOpenAPIContractsMatchHandlerEdgeCases`) |
 | `.github/workflows/ci.yml` | Checks on every PR; on `main` also publishes the GHCR image and a `build-<sha>` prerelease |
@@ -97,7 +100,11 @@ One sign-in, two shells. **Administration** (admins only): Overview, Users, Secu
 
 ### Bookmarks
 
-Canonical roots, folders, ordered placements, drag and drop, multi-select, search, Favorites, duplicates, Trash, HTML/XBEL import and export, shares with view/edit enforcement, public-only link checks. Tag manager with rename, merge, delete and bulk assignment, all previewed and scoped. Personal keyword shortcuts (fixed aliases and search templates). Optional background site icons, off by default.
+Canonical roots, folders, ordered placements, drag and drop, multi-select, search, Favorites, duplicates, Trash, HTML/XBEL import and export, shares with view/edit enforcement, public-only link checks. Tag manager with rename, merge, delete and bulk assignment, all previewed and scoped. Personal keyword shortcuts (fixed aliases and search templates). Optional background site icons, off by default. The organizer keeps a session-memory view cache (bound to user, session and role) so a return to Bookmarks shows the last view at once and refreshes it in the background.
+
+### Help & Guides
+
+`/help` in both workspaces: searchable guides from `docs/guides` (one source for the app and the repository), page help buttons (*Learn more*, *Show me how*), info tooltips and read-only walkthroughs that target `data-tour` attributes. Admin guides and search hits are filtered server-side. The first-login intro is dismissed per user (`ui.help-intro-dismissed`). When a screen changes, update its guide, its `data-tour` targets and the screenshots.
 
 ### Identity and accounts
 
@@ -135,6 +142,9 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o dist/bookmarksync-linux-amd64 
 # web (regenerates internal/webui/static)
 cd web && npm ci && npm run typecheck && npm test && npm run build
 
+# privacy check (also in CI)
+python3 -I scripts/privacy_check.py
+
 # browser harness
 cd tests/browser && npm ci && npm test && npm run test:firefox
 BH_GO_EXE=$(command -v go) npm run ui
@@ -167,7 +177,7 @@ Stock Floccus assets go in `.tools/floccus-5.13.0-chrome` (official zip SHA-256 
 
 ## 7. Existing deployment
 
-The live instance is the Docker Compose deployment on the owner's Proxmox LXC described in [lxc-ip-testing.md](docs/lxc-ip-testing.md), behind Nginx Proxy Manager for the public HTTPS origin. It holds the owner's real data even though its project name contains `test`. Host paths, the private `.env`, the proxy peer, management addresses and backup file names are recorded in the owner's private notes, not here.
+The live instance is a Docker Compose deployment on the owner's Proxmox LXC (set up like [lxc-ip-testing.md](docs/lxc-ip-testing.md)), behind a reverse proxy for the public HTTPS origin, and it holds real data. Host names, addresses, ports, paths, the private `.env`, the proxy peer, management addresses and backup file names are recorded in the owner's private notes, not here.
 
 | Item | Value |
 | --- | --- |
@@ -178,7 +188,7 @@ The live instance is the Docker Compose deployment on the owner's Proxmox LXC de
 | GeoLite | Switched to app-managed in the private `.env`; the owner still needs to enter MaxMind credentials |
 | Disk | Docker build cache cleared before the deploy; clear it again before the next one |
 
-How deployments are done: an agent uses Remote Control on the owner's PC (`ATIK-NEWPC`, `D:\Projects\BookmarksSync`) to reach the LXC, deploys merged `main`, backs up and verifies first, and keeps the newest backup. A separate historical service on `127.0.0.1:18080` must be preserved.
+How deployments are done: an agent works from the owner's workstation (through Remote Control) to reach the LXC, deploys merged `main` only when the owner authorizes it, backs up and verifies first, and keeps the newest backup. Other services on that host must be preserved; the private notes list them.
 
 Non-destructive checks on the LXC:
 
@@ -202,22 +212,21 @@ curl -fsS https://<public-origin>/api/v1/version
 
 ## 9. Evidence and outstanding work
 
-Current evidence: [docs/ACCEPTANCE_EVIDENCE.md](docs/ACCEPTANCE_EVIDENCE.md) (2026-11-30, `a3567e7`) and the [implementation review](IMPLEMENTATION_REVIEW.md). Earlier dated records: [2026-11-24](docs/verification-2026-11-24.md), [2026-11-25](docs/verification-2026-11-25.md), [2026-11-26](docs/verification-2026-11-26.md).
+Current evidence: [docs/ACCEPTANCE_EVIDENCE.md](docs/ACCEPTANCE_EVIDENCE.md) (2026-11-30, `a3567e7`; follow-up in section 7, 2026-12-01) and the [implementation review](IMPLEMENTATION_REVIEW.md). Earlier dated records: [2026-11-24](docs/verification-2026-11-24.md), [2026-11-25](docs/verification-2026-11-25.md), [2026-11-26](docs/verification-2026-11-26.md).
 
 Still open, in rough priority order:
 
-1. **Deploy** `main` (PRs #18 to #21, migration 0024) to the LXC with the usual backup first.
-2. **Owner inputs:** MaxMind account ID and licence key on the live server; SMTP and Telegram provider settings; a physical passkey; Google and Authentik tenants.
-3. **Owner PC runs:** tag round trip (case 2b) and the sync matrix in Edge, Brave, branded Chrome and native Firefox; Floccus profile update after an account rename.
-4. **Operations:** a real attested `maintain.sh upgrade` from a GHCR digest on a disposable Compose project, including a replacement that fails readiness; independent Debian and Docker installation from a published build.
-5. **Decisions for the owner:** whether to soften browser URL-edit tag loss on the server; whether site icons should be on by default; WebP site icons.
-6. **Quality:** a full keyboard and screen-reader pass; a background-overhead measurement for traffic analytics.
+1. **Owner inputs:** MaxMind account ID and licence key on the live server; SMTP and Telegram provider settings; a physical passkey; Google and Authentik tenants.
+2. **Owner PC runs:** tag round trip (case 2b) and the sync matrix in Edge, Brave, branded Chrome and native Firefox; Floccus profile update after an account rename.
+3. **Operations:** a real attested `maintain.sh upgrade` from a GHCR digest on a disposable Compose project, including a replacement that fails readiness; independent Debian and Docker installation from a published build.
+4. **Decisions for the owner:** whether to soften browser URL-edit tag loss on the server; whether site icons should be on by default; WebP site icons.
+5. **Quality:** a full keyboard and screen-reader pass; a background-overhead measurement for traffic analytics.
 
 ## 10. Working with coding apps
 
 **Claude projects (cloud):** the project coordinator starts one thread per task. Threads branch from `main`, open a pull request, and merge through the GitHub API once CI is green. Cloud sessions cannot reach the LXC; use Remote Control on the owner's PC for that. Project files (spec, screenshots, design notes) live in the project's shared folder, not in Git.
 
-**Codex Desktop or Claude Code Desktop:** open `D:\Projects\BookmarksSync` and start with:
+**Codex Desktop or Claude Code Desktop:** open your local clone and start with:
 
 ```text
 Read AGENTS.md and PROJECT_HANDOFF.md, then inspect git status, branch and

@@ -130,7 +130,7 @@ describe('workspace shells', () => {
 })
 
 describe('interface styles', () => {
-  beforeEach(() => go('/account'))
+  beforeEach(() => go('/account?tab=appearance'))
 
   it('opens new accounts in Hybrid and reads an older theme as its style and accent', async () => {
     mockServer(routes())

@@ -8,6 +8,7 @@ import { BookmarkLogo } from './icons'
 import { AlertBell } from './AlertBell'
 import { Avatar } from './Avatar'
 import { PROFILE_CHANGED } from '../sections/Profile'
+import { PageHelp } from '../help/PageHelp'
 
 /**
  * The signed-in frame for both workspaces (spec section 4): My Bookmarks and
@@ -24,7 +25,7 @@ export function Workspace({ current, title, subtitle, actions, children }: {
   actions?: ReactNode
   children: ReactNode
 }) {
-  const { client, navigate, session, setSession, lastWorkspace, setLastWorkspace, notice } = useApp()
+  const { client, navigate, session, setSession, lastWorkspace, setLastWorkspace, notice, helpIntro, dismissHelpIntro } = useApp()
   const [shownNotice, setShownNotice] = useState(current === 'account' ? '' : notice)
   const [ready, setReady] = useState(session !== null)
   const [failed, setFailed] = useState(false)
@@ -166,7 +167,7 @@ export function Workspace({ current, title, subtitle, actions, children }: {
             <h1>{denied ? 'Administrators only' : title}</h1>
             <p className="muted">{denied ? 'Your account does not have administration access.' : subtitle}</p>
           </div>
-          {!denied && <div className="ws-head-actions">{actions}<AlertBell /><HeaderAvatar go={go} /></div>}
+          {!denied && <div className="ws-head-actions"><PageHelp current={current} isAdmin={session.user.isAdmin} />{actions}<AlertBell /><HeaderAvatar go={go} /></div>}
         </header>
         <main id="ws-content" className="ws-main" tabIndex={-1}>
           {denied ? (
@@ -175,6 +176,15 @@ export function Workspace({ current, title, subtitle, actions, children }: {
               <p><a href="/dashboard" onClick={go('/dashboard')}>Go to My Bookmarks</a></p>
             </section>
           ) : <>
+            {helpIntro && current !== 'help' && (
+              <aside className="help-intro surface" aria-label="Help & Guides">
+                <p><strong>New: Help & Guides.</strong> Every screen has a Learn more guide, and some have a short Show me how walkthrough. Nothing starts on its own.</p>
+                <span className="help-intro-actions">
+                  <a className="btn outline small" href="/help" onClick={go('/help')}>Open Help & Guides</a>
+                  <button type="button" className="btn ghost small" onClick={dismissHelpIntro}>Dismiss</button>
+                </span>
+              </aside>
+            )}
             {shownNotice && (
               <p className="notice" role="status">
                 {shownNotice}

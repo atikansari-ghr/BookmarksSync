@@ -1,0 +1,328 @@
+{
+  "app": {
+    "version": "docs-566f4c222179",
+    "commit": "566f4c222179",
+    "dirtySourceTree": false
+  },
+  "browser": "Chromium 158.0.8127.36",
+  "viewports": {
+    "desktop": {
+      "width": 1280,
+      "height": 800
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844
+    }
+  },
+  "deviceScaleFactor": 1,
+  "identity": "Seeded disposable demo data: Atik Ansari (avatar initials MAA) and fictional accounts; reserved example domains only.",
+  "created": "2026-12-01",
+  "shots": [
+    {
+      "name": "users-desktop.png",
+      "caption": "Administration → Users: the aligned account table with role, state, usage and last sign-in.",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "dirs": [
+        "docs/screenshots",
+        "docs/guides/admin/images"
+      ]
+    },
+    {
+      "name": "profile-admin.png",
+      "caption": "An administrator's profile summary with Edit profile, Change photo and Remove photo, above the Security, Sessions and Appearance tabs.",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "dirs": [
+        "docs/screenshots",
+        "docs/guides/admin/images"
+      ]
+    },
+    {
+      "name": "account-sessions.png",
+      "caption": "Account → Sessions tab.",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "dirs": [
+        "docs/screenshots"
+      ]
+    },
+    {
+      "name": "account-appearance.png",
+      "caption": "Account → Appearance tab: style, accent and light or dark colors.",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "dirs": [
+        "docs/screenshots",
+        "docs/guides/user/images"
+      ]
+    },
+    {
+      "name": "tooltip.png",
+      "caption": "A contextual tooltip on hover or focus, placed clear of its button.",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "dirs": [
+        "docs/screenshots"
+      ]
+    },
+    {
+      "name": "admin-security-tabs.png",
+      "caption": "Administration → Security & Access with rounded tabs for the access policy, country database and sign-in protection.",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "dirs": [
+        "docs/screenshots",
+        "docs/guides/admin/images"
+      ]
+    },
+    {
+      "name": "connections.png",
+      "caption": "Connections: create a Floccus connection and manage existing ones.",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "dirs": [
+        "docs/screenshots",
+        "docs/guides/user/images"
+      ]
+    },
+    {
+      "name": "bookmarks-cold.png",
+      "caption": "Cold load: the folder tree is ready while the first rows load.",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "dirs": [
+        "docs/screenshots"
+      ]
+    },
+    {
+      "name": "bookmarks-refreshed.png",
+      "caption": "Bookmarks after loading: folders, tag filters and rows in sync order.",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "dirs": [
+        "docs/screenshots",
+        "docs/guides/user/images"
+      ]
+    },
+    {
+      "name": "bookmarks-warm.png",
+      "caption": "Warm return: the saved view appears at once with \"Updating…\" while it checks the server.",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "dirs": [
+        "docs/screenshots"
+      ]
+    },
+    {
+      "name": "bookmarks-error.png",
+      "caption": "Refresh failed: the saved view stays visible, clearly marked, with Retry.",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "dirs": [
+        "docs/screenshots"
+      ]
+    },
+    {
+      "name": "help-popup.png",
+      "caption": "Learn more opens the screen's guide in a dialog without leaving the page.",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "dirs": [
+        "docs/screenshots"
+      ]
+    },
+    {
+      "name": "walkthrough.png",
+      "caption": "Show me how: a walkthrough step anchored to the search box. It only points; it never changes anything.",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "dirs": [
+        "docs/screenshots"
+      ]
+    },
+    {
+      "name": "help-home.png",
+      "caption": "Help & Guides: search and topic cards for users and administrators.",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "dirs": [
+        "docs/screenshots",
+        "docs/guides/user/images"
+      ]
+    },
+    {
+      "name": "help-article.png",
+      "caption": "A guide with breadcrumbs, a table of contents, notes and related topics.",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "dirs": [
+        "docs/screenshots"
+      ]
+    },
+    {
+      "name": "theme-hybrid-light.png",
+      "caption": "Hybrid style, light colors, My Bookmarks.",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "dirs": [
+        "docs/screenshots"
+      ]
+    },
+    {
+      "name": "theme-hybrid-dark.png",
+      "caption": "Hybrid style, dark colors, My Bookmarks.",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "dirs": [
+        "docs/screenshots"
+      ]
+    },
+    {
+      "name": "theme-clean-light.png",
+      "caption": "Clean style, light colors, My Bookmarks.",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "dirs": [
+        "docs/screenshots"
+      ]
+    },
+    {
+      "name": "theme-clean-dark.png",
+      "caption": "Clean style, dark colors, My Bookmarks.",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "dirs": [
+        "docs/screenshots"
+      ]
+    },
+    {
+      "name": "theme-glass-light.png",
+      "caption": "Glass style, light colors, My Bookmarks.",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "dirs": [
+        "docs/screenshots"
+      ]
+    },
+    {
+      "name": "theme-glass-dark.png",
+      "caption": "Glass style, dark colors, My Bookmarks.",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "dirs": [
+        "docs/screenshots"
+      ]
+    },
+    {
+      "name": "theme-hybrid-dark-admin.png",
+      "caption": "Hybrid style, dark colors, Administration (compact and solid).",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "dirs": [
+        "docs/screenshots"
+      ]
+    },
+    {
+      "name": "users-mobile.png",
+      "caption": "Users on a phone: each account becomes a card with labelled details and Manage.",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "dirs": [
+        "docs/screenshots"
+      ]
+    },
+    {
+      "name": "help-article-mobile.png",
+      "caption": "A guide on a phone: one column, readable wrapping, table of contents below.",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "dirs": [
+        "docs/screenshots"
+      ]
+    },
+    {
+      "name": "help-intro.png",
+      "caption": "The first sign-in message introducing Help & Guides. It is dismissed once per account; no tour starts on its own.",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "dirs": [
+        "docs/screenshots"
+      ]
+    },
+    {
+      "name": "profile-readonly.png",
+      "caption": "A regular user's read-only profile summary above the account tabs.",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "dirs": [
+        "docs/screenshots",
+        "docs/guides/user/images"
+      ]
+    },
+    {
+      "name": "help-home-user.png",
+      "caption": "Help & Guides for a regular user: administrator topics are not listed.",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "dirs": [
+        "docs/screenshots"
+      ]
+    }
+  ]
+}

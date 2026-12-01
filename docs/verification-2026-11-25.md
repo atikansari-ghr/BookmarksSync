@@ -87,12 +87,12 @@ in the disposable toolchain container. Web typecheck, 80 UI tests and the
 embedded production build passed; browser harness suites passed 93 and 27 tests.
 
 The [LXC IP guide](lxc-ip-testing.md) uses a separate checkout, image, Compose
-project and volumes, with port 18081 and SSH to `192.168.10.226`. An isolated
+project and volumes, with a loopback-only port and SSH to the owner's LXC (address kept in private notes). An isolated
 equivalent passed build/create/start, exact gateway access, health/version,
 admin provisioning, password login and admin/session persistence after container
 recreation. Fixture resources were removed. The host lacked curl; verification
 used containerized curl in the host network namespace, and the guide includes
-the host dependency. Port 18080 was occupied and left untouched. Workstation
+the host dependency. An existing service on the host was left untouched. Workstation
 browser/tunnel and manual Floccus checks remain instructions for the operator.
 Local log: `.tools/scratch/lxc-ip-guide-check.log`.
 

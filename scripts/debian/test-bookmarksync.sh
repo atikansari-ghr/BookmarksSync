@@ -143,11 +143,11 @@ bad_checksum_output="$(BOOKMARKSYNC_TESTING=1 BOOKMARKSYNC_TEST_OS=debian BOOKMA
 grep -Fq 'release checksum verification failed' <<<"$bad_checksum_output"
 [[ ! -e "${test_root}/bad-checksum-root/usr/local/bin/bookmarksync" ]]
 mkdir -p "${test_root}/install-root"
-install_output="$(BOOKMARKSYNC_TESTING=1 BOOKMARKSYNC_TEST_OS=debian BOOKMARKSYNC_INSTALL_ROOT="${test_root}/install-root" BOOKMARKSYNC_TEST_RELEASE_JSON="${test_root}/release-valid.json" BOOKMARKSYNC_TEST_FIXTURES="$fixtures" BOOKMARKSYNC_TEST_GH_LOG="${test_root}/gh.log" BOOKMARKSYNC_TEST_SYSTEMCTL_LOG="${test_root}/systemctl.log" BOOKMARKSYNC_TEST_CURL_LOG="${test_root}/curl.log" BOOKMARKSYNC_PUBLIC_URL=https://bookmarks.example.com BOOKMARKSYNC_LISTEN=127.0.0.1:18081 BOOKMARKSYNC_MANAGEMENT_CIDRS=192.168.10.0/24 PATH="${test_root}/bin:${PATH}" bash "${installer}" install 2>&1)"
+install_output="$(BOOKMARKSYNC_TESTING=1 BOOKMARKSYNC_TEST_OS=debian BOOKMARKSYNC_INSTALL_ROOT="${test_root}/install-root" BOOKMARKSYNC_TEST_RELEASE_JSON="${test_root}/release-valid.json" BOOKMARKSYNC_TEST_FIXTURES="$fixtures" BOOKMARKSYNC_TEST_GH_LOG="${test_root}/gh.log" BOOKMARKSYNC_TEST_SYSTEMCTL_LOG="${test_root}/systemctl.log" BOOKMARKSYNC_TEST_CURL_LOG="${test_root}/curl.log" BOOKMARKSYNC_PUBLIC_URL=https://bookmarks.example.com BOOKMARKSYNC_LISTEN=127.0.0.1:18090 BOOKMARKSYNC_MANAGEMENT_CIDRS=172.20.30.0/24 PATH="${test_root}/bin:${PATH}" bash "${installer}" install 2>&1)"
 grep -Fq "Installed BookmarksSync ${tag}" <<<"$install_output"
 [[ -x "${test_root}/install-root/usr/local/bin/bookmarksync" ]]
 grep -Fxq 'BOOKMARKSYNC_PUBLIC_URL=https://bookmarks.example.com' "${test_root}/install-root/etc/bookmarksync/bookmarksync.env"
-grep -Fxq 'BOOKMARKSYNC_MANAGEMENT_CIDRS=192.168.10.0/24,127.0.0.1/32,::1/128' "${test_root}/install-root/etc/bookmarksync/bookmarksync.env"
+grep -Fxq 'BOOKMARKSYNC_MANAGEMENT_CIDRS=172.20.30.0/24,127.0.0.1/32,::1/128' "${test_root}/install-root/etc/bookmarksync/bookmarksync.env"
 grep -Fq '# Managed by BookmarksSync installer' "${test_root}/install-root/etc/systemd/system/bookmarksync.service"
 grep -Fq 'attestation verify' "${test_root}/gh.log"
 grep -Fq -- '--signer-workflow atikansari-ghr/BookmarksSync/.github/workflows/ci.yml' "${test_root}/gh.log"
@@ -183,7 +183,7 @@ grep -Fxq 'DirectoryNotEmpty=/var/lib/bookmarksync-update-queue/inbox' "$queue_p
 grep -Fxq 'Unit=bookmarksync-update-queue.service' "$queue_path_unit"
 [[ "$(stat -c '%a' "$queue_service")" == 644 && "$(stat -c '%a' "$queue_path_unit")" == 644 ]]
 grep -Fxq 'enable --now bookmarksync-update-queue.path' "${test_root}/systemctl.log"
-grep -Fxq 'http://127.0.0.1:18081/readyz' "${test_root}/curl.log"
+grep -Fxq 'http://127.0.0.1:18090/readyz' "${test_root}/curl.log"
 
 # Upgrades of sudo-era installs remove only marker-bearing legacy helpers and
 # leave unmanaged files untouched.

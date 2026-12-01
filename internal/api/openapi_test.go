@@ -331,7 +331,9 @@ func TestOpenAPIOperationsDocumentSuccessContracts(t *testing.T) {
 		"get /admin/network-policy": {"200"}, "post /admin/network-policy": {"202"}, "post /admin/network-policy/preview": {"200"},
 		"post /admin/network-policy/undo": {"202"}, "post /admin/network-policy/{id}/confirm": {"200"}, "post /admin/network-policy/{id}/cancel": {"200"},
 		"get /admin/network-policy/revisions": {"200"},
-		"get /admin/geoip":                    {"200"}, "put /admin/geoip/settings": {"200"}, "post /admin/geoip/update": {"202"}, "post /admin/geoip/upload": {"200"},
+		"get /help":                           {"200"}, "get /help/search": {"200"}, "get /help/user/articles/{slug}": {"200"}, "get /help/admin/articles/{slug}": {"200"},
+		"get /help/user/images/{name}": {"200"}, "get /help/admin/images/{name}": {"200"},
+		"get /admin/geoip": {"200"}, "put /admin/geoip/settings": {"200"}, "post /admin/geoip/update": {"202"}, "post /admin/geoip/upload": {"200"},
 	}
 	seenBodies := map[string]bool{}
 	for path, methods := range spec.Paths {

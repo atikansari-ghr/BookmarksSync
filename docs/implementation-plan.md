@@ -9,7 +9,7 @@ Linux amd64 servers on Debian/Proxmox LXC or Linux Docker only. Native Windows s
 
 ## Global constraints
 - User identity/attribution and MIT per spec. Never commit social drafts.
-- Work on `build/bookmarksync` in the user-selected workspace; do not force-push, mutate global settings, or expose secrets. The user authorized isolated testing on LXC `192.168.10.226`; never deploy to production without separate authorization.
+- Work on `build/bookmarksync` in the user-selected workspace; do not force-push, mutate global settings, or expose secrets. The user authorized isolated testing on the owner's LXC (address kept in private notes); never deploy to production without separate authorization.
 - Do not represent unfinished features as working. No hardcoded demo authentication or fake successful operations.
 - Existing floccus compatibility is a release gate. No substantial UI until compatibility decision.
 - Tests cover behavior and failure paths; use failing regression tests before behavior fixes.

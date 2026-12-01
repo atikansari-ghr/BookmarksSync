@@ -5,6 +5,7 @@ import { Busy, CopyButton, Reveal, formatTime } from './common'
 import { Dialog } from './Dialog'
 import { Avatar } from './Avatar'
 import { PhotoUploadStep } from './PhotoCropper'
+import { InfoTip } from '../help/InfoTip'
 
 const PAGE_SIZE = 25
 type Page = { users: AdminUser[]; page: number; limit: number; hasMore: boolean }
@@ -12,7 +13,7 @@ type Filters = { q: string; role: '' | 'admin' | 'user'; state: '' | 'active' | 
 type Secret = { password: string; expiresAt: string | null }
 type Created = AdminUser & { temporaryPassword?: string }
 
-const styles: [string, string][] = [['', 'Style: Hybrid (standard)'], ['clean', 'Style: Clean'], ['glass', 'Style: Glass'], ['hybrid', 'Style: Hybrid']]
+const styles: [string, string][] = [['', 'Default'], ['clean', 'Clean'], ['glass', 'Glass'], ['hybrid', 'Hybrid']]
 const legacyStyle: Record<string, string> = { classic: 'clean', 'ocean-glass': 'glass', 'midnight-glass': 'glass', 'warm-glass': 'glass' }
 /** The administrator-set style default; an older theme default reads as its style. */
 const styleDefaultOf = (u: AdminUser) => u.styleDefault ?? legacyStyle[u.themeDefault ?? ''] ?? ''
@@ -73,9 +74,9 @@ export function AdminUsers() {
     <section className="ws-card glass admin-section" aria-labelledby="users-title">
       <div className="admin-section-head">
         <div><h2 id="users-title">Accounts</h2><p className="muted small">Invite people, issue temporary passwords, and manage roles. Passwords and invitation links are never shown in this list.</p></div>
-        <button type="button" className="btn primary" onClick={() => { setNotice(''); setAdding(true) }}>Add user</button>
+        <button type="button" className="btn primary" data-tour="users-add" onClick={() => { setNotice(''); setAdding(true) }}>Add user</button>
       </div>
-      <form className="admin-user-filters" onSubmit={search} role="search">
+      <form className="admin-user-filters" onSubmit={search} role="search" data-tour="users-filters">
         <label className="field grow"><span>Search accounts</span><input type="search" value={query} maxLength={128} placeholder="Login name, full name or email" onChange={(e) => setQuery(e.target.value)} /></label>
         <label className="field"><span>Role</span><select value={filters.role} onChange={(e) => filter({ role: e.target.value as Filters['role'] })}><option value="">All roles</option><option value="admin">Administrators</option><option value="user">Users</option></select></label>
         <label className="field"><span>State</span><select value={filters.state} onChange={(e) => filter({ state: e.target.value as Filters['state'] })}><option value="">All states</option><option value="active">Active</option><option value="pending">Pending</option><option value="suspended">Suspended</option></select></label>
@@ -84,33 +85,25 @@ export function AdminUsers() {
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="notice" role="status">{notice}</p>}
       {!data ? (loading ? <Busy label="Loading accounts" /> : null) : users.length === 0 ? <p className="muted">{filters.q || filters.role || filters.state ? 'No accounts match these filters.' : 'No accounts yet.'}</p> : (
-        <ul className="admin-users" aria-busy={loading}>
-          {users.map((user) => (
-            <li key={user.id} className="admin-user">
-              <div className="admin-user-account">
-                <Avatar className="admin-avatar" user={user} />
-                <div className="admin-user-name">
-                  <strong className="wrap-anywhere">{user.username}</strong>
-                  {user.fullName && <span className="muted small wrap-anywhere">{user.fullName}</span>}
-                  {session?.user.id === user.id && <span className="muted small">(you)</span>}
-                </div>
-              </div>
-              <div className="admin-user-cell"><span className="admin-user-label">Role</span>{user.isAdmin ? 'Administrator' : 'User'}</div>
-              <div className="admin-user-cell"><span className="admin-user-label">State</span><span className="row wrap"><StateBadge user={user} />{user.passwordChangeRequired && <span className="badge warn">Must change password</span>}</span></div>
-              <div className="admin-user-cell small">
-                <span>Created {formatDate(user.createdAt)}</span>
-                <span>Last sign-in: {user.lastSignInAt ? formatTime(user.lastSignInAt) : 'Never'}</span>
-                {user.passwordChangeRequired && user.temporaryPasswordExpiresAt && <span>{expired(user.temporaryPasswordExpiresAt) ? 'Temporary password expired' : `Temporary password expires ${formatTime(user.temporaryPasswordExpiresAt)}`}</span>}
-              </div>
-              <div className="admin-user-cell small"><span className="admin-user-label">Usage</span><span>{plural(user.bookmarkCount, 'bookmark')}</span><span>{formatBytes(user.storageBytes)}</span><span>{plural(user.connectionCount, 'connection')}</span></div>
-              <div className="admin-user-actions">
-                <select aria-label={`Style default for ${user.username}`} value={themeDefaults[user.id] ?? ''} onChange={(e) => void setThemeDefault(user, e.target.value)}>{styles.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-                <button type="button" className="btn outline small" aria-label={`Manage ${user.username}`} onClick={() => { setNotice(''); setManaged(user) }}>Manage</button>
-              </div>
-              {user.state === 'pending' && <InvitationLine invitation={user.invitation} />}
-            </li>
-          ))}
-        </ul>
+        <div className="users-table-wrap">
+          <table className="users-table" aria-busy={loading} aria-label="Accounts" data-tour="users-table">
+            <thead>
+              <tr>
+                <th scope="col">User</th>
+                <th scope="col">Role</th>
+                <th scope="col">State</th>
+                <th scope="col" className="num">Usage</th>
+                <th scope="col">Last sign-in</th>
+                <th scope="col"><span className="visually-hidden">Actions</span><span aria-hidden="true">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {users.map((user) => (
+                <UserRow key={user.id} user={user} you={session?.user.id === user.id} styleValue={themeDefaults[user.id] ?? ''} onStyle={(v) => void setThemeDefault(user, v)} onManage={() => { setNotice(''); setManaged(user) }} />
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       {data && (page > 0 || data.hasMore) && (
         <nav className="row wrap admin-user-paging" aria-label="Account pages">
@@ -122,6 +115,62 @@ export function AdminUsers() {
       {adding && <AddUserDialog onChanged={refresh} onClose={() => setAdding(false)} />}
       {managed && <ManageUserDialog user={managed} self={session?.user.id === managed.id} onChanged={refresh} onClose={() => setManaged(null)} />}
     </section>
+  )
+}
+
+/**
+ * One account: a table row on wide screens, a labelled card on phones (the same
+ * markup; CSS shows the cell labels and stacks the cells). Long names wrap; the
+ * full login name and full name are always present as text.
+ */
+function UserRow({ user, you, styleValue, onStyle, onManage }: { user: AdminUser; you: boolean; styleValue: string; onStyle: (v: string) => void; onManage: () => void }) {
+  const label = (text: string) => <span className="cell-label">{text}</span>
+  return (
+    <>
+      <tr className={user.state === 'pending' ? 'user-row has-invite' : 'user-row'}>
+        <th scope="row" className="user-cell">
+          <div className="user-ident">
+            <Avatar className="admin-avatar" user={user} />
+            <div className="user-names">
+              <strong className="wrap-anywhere">{user.fullName || user.username}</strong>
+              <span className="muted small wrap-anywhere">{user.fullName ? user.username : 'No full name'}{you && <span className="you"> (you)</span>}</span>
+            </div>
+          </div>
+        </th>
+        <td>{label('Role')}<span className={user.isAdmin ? 'role-pill admin' : 'role-pill'}>{user.isAdmin ? 'Administrator' : 'User'}</span></td>
+        <td>
+          {label('State')}
+          <span className="cell-stack">
+            <span className="row wrap tight"><StateBadge user={user} />{user.passwordChangeRequired && <span className="badge warn">Must change password</span>}</span>
+            {user.passwordChangeRequired && user.temporaryPasswordExpiresAt && <span className="muted small">{expired(user.temporaryPasswordExpiresAt) ? 'Temporary password expired' : `Temporary password expires ${formatShort(user.temporaryPasswordExpiresAt)}`}</span>}
+          </span>
+        </td>
+        <td className="num">
+          {label('Usage')}
+          <span className="cell-stack">
+            <span className="usage-main">{plural(user.bookmarkCount, 'bookmark')}</span>
+            <span className="muted small nowrap">{formatBytes(user.storageBytes)} · {plural(user.connectionCount, 'connection')}</span>
+          </span>
+        </td>
+        <td className="signin-cell">
+          <span className="cell-stack">
+            <span title={user.lastSignInAt ? formatTime(user.lastSignInAt) : undefined}><span className="cell-label inline">Last sign-in: </span>{user.lastSignInAt ? formatShort(user.lastSignInAt) : 'Never'}</span>
+            <span className="muted small">Created {formatDate(user.createdAt)}</span>
+          </span>
+        </td>
+        <td className="actions-cell">
+          <div className="admin-user-actions">
+            <select className="small" aria-label={`Interface style default for ${user.username}`} title="Interface style default" value={styleValue} onChange={(e) => onStyle(e.target.value)}>{styles.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+            <button type="button" className="btn outline small" aria-label={`Manage ${user.username}`} onClick={onManage}>Manage</button>
+          </div>
+        </td>
+      </tr>
+      {user.state === 'pending' && (
+        <tr className="invite-row">
+          <td colSpan={6}><InvitationLine invitation={user.invitation} /></td>
+        </tr>
+      )}
+    </>
   )
 }
 
@@ -217,7 +266,7 @@ function AddUserDialog({ onChanged, onClose }: { onChanged: () => void; onClose:
     <Dialog title="Add user" onClose={onClose} initialFocus={first}>
       <form className="stack compact" onSubmit={submit} noValidate>
         <fieldset className="field">
-          <legend>How will they sign in first?</legend>
+          <legend>How will they sign in first? <InfoTip label="first sign-in options" article="admin/users">An invitation lets them choose their own password and needs email delivery. A temporary password must be changed at first sign-in.</InfoTip></legend>
           {([['invitation', 'Email invitation', 'Sends a single-use link valid for 48 hours. They choose their own password.'], ['temporary', 'Temporary password', 'Generates a password you pass on. They must change it at first sign-in.'], ['password', 'Set password', 'You choose the password now.']] as const).map(([value, label, hint]) => (
             <div key={value} className="check"><input id={`${id}-${value}`} type="radio" name={`${id}-method`} value={value} aria-describedby={`${id}-${value}-hint`} checked={method === value} onChange={() => { setMethod(value); setNoEmail(false); setError('') }} /><label htmlFor={`${id}-${value}`}>{label}</label><small id={`${id}-${value}-hint`} className="muted">{hint}</small></div>
           ))}
@@ -440,5 +489,6 @@ function ManageUserDialog({ user, self, onChanged, onClose }: { user: AdminUser;
 
 function expired(iso: string) { return new Date(iso).getTime() < Date.now() }
 function formatDate(iso: string) { const d = new Date(iso); return Number.isNaN(d.getTime()) ? 'unknown' : d.toLocaleDateString() }
-function plural(n: number, word: string) { return `${n} ${word}${n === 1 ? '' : 's'}` }
+function plural(n: number, word: string) { return `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}` }
+function formatShort(iso: string) { const d = new Date(iso); return Number.isNaN(d.getTime()) ? 'unknown' : d.toLocaleDateString(undefined, { dateStyle: 'medium' }) }
 function formatBytes(value: number) { if (!value) return '0 B'; const n = Math.floor(Math.log(value) / Math.log(1024)); return `${(value / 1024 ** n).toLocaleString(undefined, { maximumFractionDigits: n ? 1 : 0 })} ${['B', 'KB', 'MB', 'GB', 'TB'][n]}` }

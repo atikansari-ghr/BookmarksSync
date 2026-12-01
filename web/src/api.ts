@@ -26,6 +26,8 @@ export class Client {
   private csrf = ''
   /** Set by the app: asks the user for their password; resolves true when confirmed. */
   onReauth: (() => Promise<boolean>) | null = null
+  /** Set by the app: a data request answered 401, so the session is gone. */
+  onUnauthorized: (() => void) | null = null
 
   setCSRF(token: string | undefined) {
     if (token) this.csrf = token
@@ -37,6 +39,8 @@ export class Client {
 
   async request<T = unknown>(method: string, path: string, body?: unknown, opts: RequestOptions = {}): Promise<T> {
     const res = await this.send(method, path, body)
+    // Sign-in endpoints answer 401 for a wrong password; anything else means the session ended.
+    if (res.status === 401 && !path.startsWith('/api/v1/auth/')) this.onUnauthorized?.()
     if (res.status === 403 && opts.reauth !== false && this.onReauth) {
       const err = await errorFrom(res.clone())
       if (err.code === 'reauthentication_required') {
@@ -348,6 +352,8 @@ export interface ListFilter {
   q?: string
   tags?: string[]
   favorite?: boolean
+  /** With a folder: keep that folder's sync order. */
+  position?: boolean
   page?: number
   limit?: number
 }
@@ -380,10 +386,14 @@ export class WorkspaceApi {
   folders() {
     return this.client.request<{ folders: TreeNode[] }>('GET', this.url('/folders', { parent: ROOT, depth: 1000 }))
   }
+  /** One level of a folder's children, folders and bookmarks mixed in sync order. */
+  children(parent: number) {
+    return this.client.request<{ folders: TreeNode[] }>('GET', this.url('/folders', { parent, depth: 1, bookmarks: true }))
+  }
   listBookmarks(f: ListFilter = {}) {
     return this.client.request<BookmarkPage>(
       'GET',
-      this.url('/bookmarks', { folder: f.folder ?? 0, q: f.q || undefined, tag: f.tags, favorite: f.favorite, page: f.page ?? 0, limit: f.limit ?? 200 }),
+      this.url('/bookmarks', { folder: f.folder ?? 0, q: f.q || undefined, tag: f.tags, favorite: f.favorite, sort: f.position && f.folder ? 'position' : undefined, page: f.page ?? 0, limit: f.limit ?? 200 }),
     )
   }
   createBookmark(b: { url: string; title: string; folders: number[]; tags: string[] }) {

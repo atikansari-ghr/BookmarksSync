@@ -49,9 +49,12 @@ describe('admin users', () => {
     expect(within(section).getByText('Pending', { selector: '.badge' })).toBeInTheDocument()
     expect(within(section).getByText('Delivery failed')).toBeInTheDocument()
     expect(within(section).getByText('To pat@example.com')).toBeInTheDocument()
-    expect(within(section).getByText('Last sign-in: Never')).toBeInTheDocument()
+    // Desktop shows the column header; the cell carries its own label for phone cards.
+    expect(within(section).getByRole('columnheader', { name: 'Last sign-in' })).toBeInTheDocument()
+    expect(within(section).getAllByText((_, el) => el?.tagName === 'SPAN' && el.textContent === 'Last sign-in: Never').length).toBeGreaterThan(0)
+    expect(within(section).getByRole('rowheader', { name: /Sam Lee/ })).toHaveTextContent('sam')
     expect(within(section).getByText('12 bookmarks')).toBeInTheDocument()
-    expect(within(section).getByText('1 connection')).toBeInTheDocument()
+    expect(within(section).getByText(/1 connection$/)).toBeInTheDocument()
     expect(lastQuery(api.find('GET', '/api/v1/admin/users')).get('limit')).toBe('25')
 
     await user.type(within(section).getByLabelText('Search accounts'), 'sam')
