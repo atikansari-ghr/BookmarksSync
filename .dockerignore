@@ -19,6 +19,11 @@
 !internal/webui/static/assets/
 !internal/webui/static/assets/index-*.js
 !internal/webui/static/assets/index-*.css
+!docs/guides/embed.go
+!docs/guides/user/*.md
+!docs/guides/user/images/*.png
+!docs/guides/admin/*.md
+!docs/guides/admin/images/*.png
 !third_party/
 !third_party/rclone-COPYING
 !scripts/
