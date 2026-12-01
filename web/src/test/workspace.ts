@@ -79,7 +79,26 @@ export function fakeWorkspace(opts: { shares?: unknown[] } = {}) {
     'GET /api/v1/auth/session': ok(sessionState()),
     'GET /api/v1/shares/incoming': ok({ shares: opts.shares ?? [] }),
     'GET /api/v1/shares/owned': ok({ shares: [] }),
-    'GET /api/v1/folders': () => ok({ folders: folders.filter((f) => f.parent === -1).map(node) }),
+    // Like the server: the tree holds folders only; bookmarks=true (depth 1) returns one
+    // level of mixed children in sync order.
+    'GET /api/v1/folders': (c: Call) => {
+      if (c.query.get('bookmarks') === 'true') {
+        const parent = Number(c.query.get('parent') ?? -1)
+        const kids = parent === -1 ? folders.filter((f) => f.parent === -1).map((f) => ({ type: 'folder' as const, id: f.id })) : childrenOf(parent)
+        return ok({
+          folders: kids.map((k) => {
+            if (k.type === 'folder') return { id: k.id, type: 'folder', title: folders.find((f) => f.id === k.id)!.title, loaded: false, children: [] }
+            const b = bookmarks.find((x) => x.id === k.id)!
+            return { id: b.id, type: 'bookmark', title: b.title, url: b.url }
+          }),
+        })
+      }
+      const foldersOnly = (n: unknown): unknown => {
+        const f = n as { children?: { type: string }[] }
+        return { ...f, children: (f.children ?? []).filter((k) => k.type === 'folder').map(foldersOnly) }
+      }
+      return ok({ folders: folders.filter((f) => f.parent === -1).map(node).map(foldersOnly) })
+    },
     'GET /api/v1/bookmarks': (c: Call) => {
       const folder = Number(c.query.get('folder') ?? 0)
       const q = (c.query.get('q') ?? '').toLowerCase()
@@ -92,6 +111,10 @@ export function fakeWorkspace(opts: { shares?: unknown[] } = {}) {
           tags.every((t) => b.tags.includes(t)) &&
           (fav === null || b.favorite === (fav === 'true')),
       )
+      if (folder !== 0 && c.query.get('sort') === 'position') {
+        const at = new Map(childrenOf(folder).filter((k) => k.type === 'bookmark').map((k, i) => [k.id, i]))
+        items.sort((a, b) => (at.get(a.id) ?? 0) - (at.get(b.id) ?? 0))
+      }
       return ok({ items, page: 0, limit: 200, hasMore: false })
     },
     'GET /api/v1/tags': () => {

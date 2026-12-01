@@ -1,0 +1,155 @@
+/*
+ * Shared interface refinements (follow-up enhancement, December 2026).
+ *
+ * Loaded after styles.css. Everything here builds on the theme tokens there, so it
+ * follows the Clean, Glass and Hybrid styles, light and dark schemes, the accent
+ * colors, reduced transparency and forced colors without per-page overrides.
+ *
+ * Selection model: a selected nav item, tab or choice has a rounded background fill,
+ * a visible accent border and heavier text. Keyboard focus is a separate ring, so a
+ * focused item is distinguishable from a selected one, and selection never relies on
+ * color alone (border + weight + aria state).
+ *
+ * Overlay layering (one scale for the whole app):
+ *   --z-sticky   20   phone header, sticky table heads
+ *   --z-menu     40   phone navigation drawer
+ *   --z-popover  60   tooltips and non-modal help popovers
+ *   --z-tour     70   walkthrough spotlight and step card
+ *   --z-modal   100   modal dialogs and their backdrop (styles.css .dialog-backdrop)
+ *   --z-toast   120   transient status messages
+ * A modal always wins: tours pause and popovers close while a modal is open, so help
+ * never sits behind a backdrop or covers a dialog's own controls.
+ */
+
+:root {
+  --control-h: 40px;
+  --control-h-sm: 34px;
+  --control-radius: 10px;
+  --control-pad-x: 12px;
+  --control-border: color-mix(in srgb, var(--ink) 18%, transparent);
+  --control-bg: var(--glass-strong);
+  --selected-bg: color-mix(in srgb, var(--teal-bright) 18%, transparent);
+  --selected-border: color-mix(in srgb, var(--teal) 70%, transparent);
+  --selected-ink: var(--accent-text);
+  --z-sticky: 20;
+  --z-menu: 40;
+  --z-popover: 60;
+  --z-tour: 70;
+  --z-modal: 100;
+  --z-toast: 120;
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23557086' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+:root[data-scheme="dark"] {
+  --control-border: color-mix(in srgb, var(--ink) 24%, transparent);
+  --selected-bg: color-mix(in srgb, var(--teal-bright) 20%, transparent);
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23a6b5c4' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+/* ---- form controls: one height, padding and border everywhere ---- */
+.shell select, .dialog select, .shell .field input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+.dialog .field input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) {
+  font: inherit;
+  min-height: var(--control-h);
+  padding: 7px var(--control-pad-x);
+  border-radius: var(--control-radius);
+  border: 1px solid var(--control-border);
+  background-color: var(--control-bg);
+  color: var(--ink);
+}
+.shell select, .dialog select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 34px;
+  background-image: var(--chevron);
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 12px 8px;
+  cursor: pointer;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+.shell select:hover:not(:disabled), .dialog select:hover:not(:disabled) { border-color: color-mix(in srgb, var(--teal) 55%, transparent); }
+.shell select:disabled, .dialog select:disabled { opacity: 0.6; cursor: not-allowed; }
+.shell select:focus-visible, .dialog select:focus-visible,
+.shell .field input:focus-visible, .dialog .field input:focus-visible { outline: none; border-color: var(--teal-bright); box-shadow: var(--focus); }
+.shell select option { color: #0b1f33; background: #fff; }
+.shell .btn, .dialog .btn { min-height: var(--control-h); }
+.shell .btn.small, .dialog .btn.small, .shell select.small { min-height: var(--control-h-sm); }
+.ws-search { min-height: var(--control-h); border-color: var(--control-border); }
+.ws-search:focus-visible { outline: none; box-shadow: var(--focus); }
+.btn:focus-visible, .scope:focus-visible, .tab:focus-visible, .icon-btn:focus-visible, .ws-link:focus-visible,
+.workspace-switch a:focus-visible, .tag-chip:focus-visible, .link-button:focus-visible { outline: none; box-shadow: var(--focus); }
+
+/* ---- selected states: fill + accent border + weight ---- */
+.ws-link { border: 1px solid transparent; }
+.ws-link.active {
+  background: var(--selected-bg);
+  border-color: var(--selected-border);
+  color: var(--selected-ink);
+  font-weight: 750;
+  box-shadow: none;
+}
+.ws-link.active:focus-visible { box-shadow: var(--focus); }
+
+.tabs { gap: 6px; border-bottom: 0; padding: 4px; border-radius: 14px; background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.tab {
+  border: 1px solid transparent;
+  border-radius: 10px;
+  margin: 0;
+  padding: 8px 14px;
+  min-height: var(--control-h-sm);
+}
+.tab.active {
+  background: var(--glass-strong);
+  border-color: var(--selected-border);
+  color: var(--selected-ink);
+  font-weight: 750;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+.tab:disabled { opacity: 0.55; cursor: not-allowed; }
+
+.scope.active, .scope[aria-pressed="true"],
+:root[data-scheme="dark"] .scope.active, :root[data-scheme="dark"] .scope[aria-pressed="true"] {
+  background: var(--selected-bg);
+  border-color: var(--selected-border);
+  color: var(--selected-ink);
+  font-weight: 750;
+}
+.seg { padding: 2px; gap: 2px; border-color: var(--control-border); }
+.icon-btn { width: 36px; height: 36px; border: 1px solid transparent; }
+.icon-btn[aria-pressed="true"] { background: var(--selected-bg); border-color: var(--selected-border); color: var(--selected-ink); }
+.seg-option { border: 1px solid transparent; border-radius: 8px; }
+.seg-option.selected { background: var(--selected-bg); border-color: var(--selected-border); color: var(--selected-ink); font-weight: 750; }
+.tree-item { border: 1px solid transparent; }
+.tree-item.selected { background: var(--selected-bg); border-color: var(--selected-border); color: var(--selected-ink); font-weight: 700; }
+.tag-chip[aria-pressed="true"], .tag-chip[aria-selected="true"] { border-color: var(--selected-border); font-weight: 750; }
+.workspace-switch a { border: 1px solid transparent; }
+.workspace-switch a[aria-current="page"] { border-color: var(--selected-border); color: var(--selected-ink); font-weight: 750; }
+.ws-subtools .btn[aria-pressed="true"] { background: var(--selected-bg); border-color: var(--selected-border); color: var(--selected-ink); font-weight: 750; }
+
+/* ---- long values: wrap or truncate on purpose; full value stays in title/aria ---- */
+.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.wrap-anywhere { overflow-wrap: anywhere; min-width: 0; }
+
+/* ---- saved-view indicator ---- */
+.sync-status {
+  display: inline-flex; align-items: center; gap: 8px; margin: 0;
+  min-height: var(--control-h-sm); padding: 4px 12px; border-radius: 999px;
+  border: 1px solid var(--control-border); background: var(--control-bg);
+  color: var(--ink-soft); font-size: 0.88rem; font-weight: 600; white-space: nowrap;
+}
+.sync-status.stale { white-space: normal; border-color: color-mix(in srgb, #b7791f 60%, transparent); color: var(--ink); }
+.sync-status .dot { width: 8px; height: 8px; border-radius: 50%; background: #b7791f; flex: none; }
+.spinner {
+  width: 14px; height: 14px; border-radius: 50%; flex: none;
+  border: 2px solid color-mix(in srgb, var(--teal-bright) 30%, transparent); border-top-color: var(--teal);
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+:root[data-reduced-motion="true"] .spinner { animation: none; border-top-color: var(--teal-bright); }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+
+@media (forced-colors: active) {
+  .ws-link.active, .tab.active, .scope.active, .tree-item.selected, .seg-option.selected, .icon-btn[aria-pressed="true"] { outline: 2px solid Highlight; }
+  .shell select, .dialog select { background-image: none; appearance: auto; }
+}

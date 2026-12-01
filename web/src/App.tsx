@@ -19,6 +19,7 @@ import { ConnectionsPage } from './pages/ConnectionsPage'
 import { AccountPage } from './pages/SecurityPage'
 import { EnrollmentPage } from './pages/EnrollmentPage'
 import { InvitePage } from './pages/InvitePage'
+import { ownerKey, viewCache } from './viewCache'
 
 function currentPath() {
   return window.location.pathname.replace(/\/+$/, '') || '/'
@@ -54,8 +55,10 @@ export function App() {
   // wait for the user, then retry once.
   useEffect(() => {
     client.onReauth = () => new Promise<boolean>((resolve) => setReauth(() => resolve))
+    client.onUnauthorized = () => viewCache.clear()
     return () => {
       client.onReauth = null
+      client.onUnauthorized = null
     }
   }, [client])
 
@@ -68,6 +71,8 @@ export function App() {
 
   const updateSession = useCallback(
     (s: SessionState | null) => {
+      // Cached bookmark views belong to exactly one session and role.
+      viewCache.bind(ownerKey(s))
       if (s) client.setCSRF(s.csrfToken)
       if (!s) {
         themeTouched.current = false

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
-import { isCancelled, ROOT, serverMessage, type Bookmark, type ChildRef, type Tag, type TreeNode } from '../api'
+import { ApiError, isCancelled, ROOT, serverMessage, type Bookmark, type ChildRef, type Tag, type TreeNode } from '../api'
 import { Busy } from '../components/common'
 import { ConfirmDialog } from '../components/Dialog'
 import { GridIcon, ListIcon } from '../components/icons'
@@ -13,9 +13,25 @@ import { LinkChecks } from '../sections/LinkChecks'
 import { ShareDialog } from '../sections/ShareDialog'
 import { ExportDialog, ImportDialog } from '../sections/TransferDialogs'
 import { useScopes } from '../sections/useScopes'
-import { childRefs, descendantIds, findFolder, folderChildren, folderPath, placeRefs, plural, sameOrder, visibleFolders } from '../workspace'
+import { descendantIds, findFolder, folderChildren, folderPath, placeRefs, plural, sameOrder, visibleFolders } from '../workspace'
+import { REFRESH_INTERVAL_MS, SHARED_STALE_MS, viewCache, type CacheEntry } from '../viewCache'
 
 type Load<T> = { state: 'loading' } | { state: 'ready'; data: T } | { state: 'error'; message: string }
+
+/** What the list shows: fresh from the server, a saved view being revalidated, or a saved view that failed to refresh. */
+type Freshness = { state: 'fresh' } | { state: 'updating' } | { state: 'stale'; at: number; message: string }
+
+interface ViewState {
+  selectedId: number
+  expanded: number[]
+  layout: 'list' | 'grid'
+  favOnly: boolean
+  activeTags: string[]
+  q: string
+  scrollY: number
+}
+
+type ListData = { items: Bookmark[]; hasMore: boolean; pages: number }
 
 interface Carry {
   drag: Drag
@@ -93,17 +109,26 @@ function Collection({ scopes, active, setActive, api, shareError, mode }: Return
   const { client } = useApp()
   const canWrite = !active.readOnly
   const isPrivate = active.share === undefined
+  // Cache scope: one per collection. The cache itself is bound to the signed-in session.
+  const cs = active.key
+  const viewKey = `view|${mode}`
+  // Shared-folder content is shown from memory only while recent (it may be revoked elsewhere).
+  const usable = <T,>(e: CacheEntry<T> | undefined) => (e && (isPrivate || Date.now() - e.at < SHARED_STALE_MS) ? e : undefined)
+  const [saved] = useState(() => viewCache.get<ViewState>(cs, viewKey)?.data)
+  const [cachedTree] = useState(() => usable(viewCache.get<TreeNode[]>(cs, 'tree')))
 
-  const [tree, setTree] = useState<Load<TreeNode[]>>({ state: 'loading' })
-  const [expanded, setExpanded] = useState<Set<number>>(new Set())
-  const [selectedId, setSelectedId] = useState(0)
-  const [qInput, setQInput] = useState('')
-  const [q, setQ] = useState('')
-  const [activeTags, setActiveTags] = useState<string[]>([])
-  const [favOnly, setFavOnly] = useState(mode === 'favorites')
-  const [layout, setLayout] = useState<'list' | 'grid'>('list')
-  const [tags, setTags] = useState<Tag[]>([])
-  const [list, setList] = useState<Load<{ items: Bookmark[]; hasMore: boolean }>>({ state: 'loading' })
+  const [tree, setTree] = useState<Load<TreeNode[]>>(cachedTree ? { state: 'ready', data: cachedTree.data } : { state: 'loading' })
+  const [treeFresh, setTreeFresh] = useState<Freshness>(cachedTree ? { state: 'updating' } : { state: 'fresh' })
+  const [expanded, setExpanded] = useState<Set<number>>(() => new Set(saved?.expanded ?? []))
+  const [selectedId, setSelectedId] = useState(saved?.selectedId ?? 0)
+  const [qInput, setQInput] = useState(saved?.q ?? '')
+  const [q, setQ] = useState(saved?.q ?? '')
+  const [activeTags, setActiveTags] = useState<string[]>(saved?.activeTags ?? [])
+  const [favOnly, setFavOnly] = useState(saved?.favOnly ?? mode === 'favorites')
+  const [layout, setLayout] = useState<'list' | 'grid'>(saved?.layout ?? 'list')
+  const [tags, setTags] = useState<Tag[]>(() => usable(viewCache.get<Tag[]>(cs, 'tags'))?.data ?? [])
+  const [list, setList] = useState<Load<ListData>>({ state: 'loading' })
+  const [listFresh, setListFresh] = useState<Freshness>({ state: 'fresh' })
   const [rev, setRev] = useState(0)
   const [selection, setSelection] = useState<Set<number>>(new Set())
   const [notice, setNotice] = useState('')
@@ -117,7 +142,8 @@ function Collection({ scopes, active, setActive, api, shareError, mode }: Return
   const [announce, setAnnounce] = useState('')
   const [roving, setRoving] = useState(0)
   const seq = useRef(0)
-  const initialised = useRef(false)
+  const initialised = useRef(saved !== undefined || cachedTree !== undefined)
+  const restoreScroll = useRef(saved?.scrollY ?? 0)
 
   const roots = tree.state === 'ready' ? tree.data : []
   const selected = selectedId === 0 || findFolder(roots, selectedId) ? selectedId : 0
@@ -125,40 +151,98 @@ function Collection({ scopes, active, setActive, api, shareError, mode }: Return
   const searching = q !== ''
   const canMove = canWrite && selected > 0 && !searching
 
+  /**
+   * Access errors end the saved view: a 401 already cleared the whole cache; a shared
+   * folder answering 403/404 lost its access, so its contents are dropped and hidden.
+   */
+  const accessLost = useCallback((err: unknown) => {
+    if (!(err instanceof ApiError)) return false
+    if (err.status === 401) return true
+    if (!isPrivate && (err.status === 403 || err.status === 404)) {
+      viewCache.dropScope(cs)
+      return true
+    }
+    return false
+  }, [cs, isPrivate])
+
   const loadTree = useCallback(async () => {
+    const ticket = viewCache.ticket(cs)
+    setTreeFresh((f) => (f.state === 'fresh' ? f : { state: 'updating' }))
     try {
       const d = await api.folders()
       const nodes = d.folders ?? []
+      viewCache.set(cs, 'tree', nodes, ticket, 1)
       setTree({ state: 'ready', data: nodes })
+      setTreeFresh({ state: 'fresh' })
       if (!initialised.current) {
         initialised.current = true
         setExpanded(new Set(nodes.filter((n) => n.type === 'folder').map((n) => n.id)))
       }
     } catch (err) {
       if (isCancelled(err)) return
+      if (accessLost(err)) {
+        setTree({ state: 'error', message: serverMessage(err) })
+        setList({ state: 'loading' })
+        return
+      }
       setTree((prev) => {
         if (prev.state === 'ready') {
-          setError(`The folder tree could not be refreshed: ${serverMessage(err)}`)
+          setTreeFresh({ state: 'stale', at: Date.now(), message: serverMessage(err) })
           return prev
         }
         return { state: 'error', message: serverMessage(err) }
       })
     }
-  }, [api])
+  }, [api, cs, accessLost])
 
   const loadTags = useCallback(async () => {
+    const ticket = viewCache.ticket(cs)
     try {
-      setTags((await api.tags()).tags ?? [])
+      const t = (await api.tags()).tags ?? []
+      viewCache.set(cs, 'tags', t, ticket, 1)
+      setTags(t)
     } catch {
       // Tag chips are optional; the list and search still work without them.
     }
-  }, [api])
+  }, [api, cs])
 
+  /** After a change: saved lists of this collection are stale and in-flight reads are discarded. */
   const refresh = useCallback(() => {
+    viewCache.mutated(cs)
+    void loadTree()
+    void loadTags()
+    setRev((r) => r + 1)
+  }, [cs, loadTree, loadTags])
+
+  /** Revalidation without a change (focus, interval): keeps showing the saved view meanwhile. */
+  const revalidate = useCallback(() => {
     void loadTree()
     void loadTags()
     setRev((r) => r + 1)
   }, [loadTree, loadTags])
+
+  // Server-side sync writes (Floccus) are noticed on focus and on a bounded interval.
+  useEffect(() => {
+    let last = Date.now()
+    const maybe = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - last < 15_000) return
+      last = Date.now()
+      revalidate()
+    }
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        last = Date.now()
+        revalidate()
+      }
+    }, REFRESH_INTERVAL_MS)
+    window.addEventListener('focus', maybe)
+    document.addEventListener('visibilitychange', maybe)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', maybe)
+      document.removeEventListener('visibilitychange', maybe)
+    }
+  }, [revalidate])
 
   useEffect(() => {
     void loadTree()
@@ -171,40 +255,91 @@ function Collection({ scopes, active, setActive, api, shareError, mode }: Return
     return () => clearTimeout(t)
   }, [qInput])
 
-  const treeReady = tree.state === 'ready'
   const tagKey = activeTags.join('\u0000')
+  // Until the tree confirms it, a restored folder is requested as saved: the list request
+  // runs in parallel with the tree instead of after it. A folder that no longer exists
+  // falls back to All bookmarks once the tree arrives.
+  const listFolder = searching ? 0 : tree.state === 'ready' ? selected : selectedId
+  const listKey = `list|${listFolder}|${q}|${tagKey}|${favOnly ? 1 : 0}`
   const loadList = useCallback(
-    async (page: number) => {
+    async (pages: number, opts: { more?: boolean } = {}) => {
       const mine = ++seq.current
+      const ticket = viewCache.ticket(cs)
+      const cached = opts.more ? undefined : usable(viewCache.get<ListData>(cs, listKey))
+      if (!opts.more) {
+        const same = listKeyRef.current === listKey
+        listKeyRef.current = listKey
+        if (cached) {
+          setList({ state: 'ready', data: cached.data })
+          setListFresh({ state: 'updating' })
+        } else if (!same) {
+          // Another folder or filter: never show the previous rows under the new heading.
+          setList({ state: 'loading' })
+          setListFresh({ state: 'fresh' })
+        }
+      }
+      const want = opts.more ? 1 : Math.max(1, cached?.data.pages ?? pages)
+      const first = opts.more ? pages - 1 : 0
       try {
-        const r = await api.listBookmarks({ folder: searching ? 0 : selected, q, tags: tagKey ? tagKey.split('\u0000') : undefined, favorite: favOnly ? true : undefined, page })
+        const filter = { folder: listFolder, q, tags: tagKey ? tagKey.split('\u0000') : undefined, favorite: favOnly ? true : undefined, position: listFolder > 0 }
+        const answers = await Promise.all(Array.from({ length: want }, (_, i) => api.listBookmarks({ ...filter, page: first + i })))
         if (mine !== seq.current) return
-        setList((prev) => ({
-          state: 'ready',
-          data: { items: page > 0 && prev.state === 'ready' ? [...prev.data.items, ...r.items] : r.items, hasMore: r.hasMore },
-        }))
+        const fetched = answers.flatMap((r) => r.items)
+        const hasMore = answers[answers.length - 1].hasMore
+        setList((prev) => {
+          const items = opts.more && prev.state === 'ready' ? [...prev.data.items, ...fetched] : fetched
+          const data = { items, hasMore, pages: first + want }
+          viewCache.set(cs, listKey, data, ticket, items.length)
+          return { state: 'ready', data }
+        })
+        setListFresh({ state: 'fresh' })
       } catch (err) {
-        if (mine === seq.current && !isCancelled(err)) setList({ state: 'error', message: serverMessage(err) })
+        if (mine !== seq.current || isCancelled(err)) return
+        if (accessLost(err)) {
+          setList({ state: 'error', message: serverMessage(err) })
+          setListFresh({ state: 'fresh' })
+          return
+        }
+        // A network failure is not an empty folder, and not a successful refresh.
+        if (cached && !opts.more) setListFresh({ state: 'stale', at: cached.at, message: serverMessage(err) })
+        else setList({ state: 'error', message: serverMessage(err) })
       }
     },
-    [api, searching, selected, q, tagKey, favOnly],
-  )
-  const page = useRef(0)
-  useEffect(() => {
-    if (!treeReady) return
-    page.current = 0
-    void loadList(0)
-  }, [treeReady, loadList, rev])
-
-  // The server's folder order is the display order.
-  const shown = useMemo(() => {
-    if (list.state !== 'ready') return []
-    if (selected <= 0 || searching) return list.data.items
-    const index = new Map<number, number>()
-    childRefs(roots, selected).forEach((c, i) => c.type === 'bookmark' && index.set(c.id, i))
-    return [...list.data.items].sort((a, b) => (index.get(a.id) ?? 1e9) - (index.get(b.id) ?? 1e9))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [list, selected, searching, tree])
+    [api, cs, listKey, accessLost],
+  )
+  const listKeyRef = useRef('')
+  const page = useRef(1)
+  useEffect(() => {
+    if (tree.state === 'error') return
+    void loadList(1).then(() => {
+      if (restoreScroll.current > 0) {
+        const y = restoreScroll.current
+        restoreScroll.current = 0
+        requestAnimationFrame(() => window.scrollTo(0, y))
+      }
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadList, rev])
+  useEffect(() => {
+    if (list.state === 'ready') page.current = list.data.pages
+  }, [list])
+
+  // Remember where the user was, for a warm return in this session.
+  const viewRef = useRef<ViewState | null>(null)
+  viewRef.current = { selectedId: selected, expanded: [...expanded], layout, favOnly, activeTags, q: qInput, scrollY: 0 }
+  useEffect(() => {
+    const t = viewCache.ticket(cs)
+    viewCache.set(cs, viewKey, viewRef.current, { ...t })
+  }, [cs, viewKey, selected, expanded, layout, favOnly, activeTags, qInput])
+  useEffect(() => {
+    return () => {
+      if (viewRef.current) viewCache.set(cs, viewKey, { ...viewRef.current, scrollY: window.scrollY }, viewCache.ticket(cs))
+    }
+  }, [cs, viewKey])
+
+  // The server returns a folder's bookmarks in sync order (sort=position).
+  const shown = useMemo(() => (list.state === 'ready' ? list.data.items : []), [list])
 
   // Drop selections that are no longer on screen.
   useEffect(() => {
@@ -256,11 +391,16 @@ function Collection({ scopes, active, setActive, api, shareError, mode }: Return
     })
   }
 
+  /** A folder's children as the server orders them: folders and bookmarks mixed, as browsers sync them. */
+  async function mixedChildren(parent: number): Promise<ChildRef[]> {
+    return (await api.children(parent)).folders.map((c) => ({ type: c.type, id: c.id }))
+  }
+
   function reorder(parent: number, moved: ChildRef[], target: ChildRef, where: 'before' | 'after') {
-    const current = childRefs(roots, parent)
-    const next = placeRefs(current, moved, target, where)
-    if (sameOrder(current, next)) return
     return act(async () => {
+      const current = await mixedChildren(parent)
+      const next = placeRefs(current, moved, target, where)
+      if (sameOrder(current, next)) return
       await api.reorder(parent, next)
       return 'Order saved.'
     })
@@ -273,8 +413,8 @@ function Collection({ scopes, active, setActive, api, shareError, mode }: Return
     if (me.parentId === t.parentId) return reorder(t.parentId, [{ type: 'folder', id }], { type: 'folder', id: targetId }, where)
     return act(async () => {
       await api.updateFolder(id, { parentId: t.parentId })
-      const base = childRefs(roots, t.parentId)
       const mine: ChildRef = { type: 'folder', id }
+      const base = (await mixedChildren(t.parentId)).filter((c) => !(c.type === 'folder' && c.id === id))
       await api.reorder(t.parentId, placeRefs([...base, mine], [mine], { type: 'folder', id: targetId }, where))
       return `Moved ${me.node.title}.`
     })
@@ -455,6 +595,8 @@ function Collection({ scopes, active, setActive, api, shareError, mode }: Return
   const items = shown
   const rovingId = items.some((b) => b.id === roving) ? roving : (items[0]?.id ?? 0)
   const exportName = selectedFolder ? selectedFolder.node.title : 'all bookmarks'
+  const stale = treeFresh.state === 'stale' ? treeFresh : listFresh.state === 'stale' ? listFresh : null
+  const updating = !stale && (treeFresh.state === 'updating' || listFresh.state === 'updating')
 
   return (
     <div className="organizer" onKeyDown={onKeyDown}>
@@ -498,6 +640,7 @@ function Collection({ scopes, active, setActive, api, shareError, mode }: Return
               value={qInput}
               onChange={(e) => setQInput(e.target.value)}
             />
+            <SyncStatus updating={updating} stale={stale} onRetry={revalidate} />
             <div className="seg" role="group" aria-label="Layout">
               <button type="button" className="icon-btn" aria-label="List view" aria-pressed={layout === 'list'} onClick={() => setLayout('list')}><ListIcon /></button>
               <button type="button" className="icon-btn" aria-label="Grid view" aria-pressed={layout === 'grid'} onClick={() => setLayout('grid')}><GridIcon /></button>
@@ -573,7 +716,7 @@ function Collection({ scopes, active, setActive, api, shareError, mode }: Return
                 {list.state === 'error' && (
                   <div className="error" role="alert">
                     Bookmarks could not be loaded: {list.message}{' '}
-                    <button type="button" className="btn outline small" onClick={() => void loadList(0)}>Try again</button>
+                    <button type="button" className="btn outline small" onClick={() => void loadList(1)}>Try again</button>
                   </div>
                 )}
                 {list.state === 'ready' && items.length === 0 && (
@@ -606,7 +749,7 @@ function Collection({ scopes, active, setActive, api, shareError, mode }: Return
                   />
                 )}
                 {list.state === 'ready' && list.data.hasMore && (
-                  <button type="button" className="btn outline" onClick={() => { page.current += 1; void loadList(page.current) }}>Load more</button>
+                  <button type="button" className="btn outline" onClick={() => void loadList(page.current + 1, { more: true })}>Load more</button>
                 )}
                 {canWrite && <p className="muted small help">{HELP}</p>}
               </section>
@@ -721,6 +864,31 @@ function Collection({ scopes, active, setActive, api, shareError, mode }: Return
         />
       )}
     </div>
+  )
+}
+
+/**
+ * The saved-view indicator: a saved view is shown at once and revalidated in the
+ * background. A failed refresh says so (and when the view was saved) instead of
+ * pretending the content is current.
+ */
+function SyncStatus({ updating, stale, onRetry }: { updating: boolean; stale: { at: number; message: string } | null; onRetry: () => void }) {
+  if (stale) {
+    const at = new Date(stale.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+    return (
+      <p className="sync-status stale" role="status" data-testid="sync-status">
+        <span className="dot" aria-hidden="true" />
+        <span>Couldn’t refresh. Showing the view saved at {at}.</span>
+        <button type="button" className="link-button" onClick={onRetry}>Retry</button>
+      </p>
+    )
+  }
+  if (!updating) return null
+  return (
+    <p className="sync-status" role="status" data-testid="sync-status">
+      <span className="spinner" aria-hidden="true" />
+      <span>Showing saved view · Updating…</span>
+    </p>
   )
 }
 
