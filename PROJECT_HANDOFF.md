@@ -11,7 +11,7 @@ This file holds configuration context only: no passwords, tokens, private bookma
 | Project | BookmarksSync |
 | Owner | Atik Ansari |
 | Repository | <https://github.com/atikansari-ghr/BookmarksSync> (public) |
-| Local workspace | `D:\Projects\BookmarksSync` |
+| Local workspace | Your local clone (the owner's workstation path is in private notes) |
 | Working branch | `main` (feature branches merge into it by pull request) |
 | `main` at this update | `3af27c8` (PR #21); full evidence run on `a3567e7` |
 | Schema | `0024_access_rule_expiry.sql` |
@@ -167,7 +167,7 @@ Stock Floccus assets go in `.tools/floccus-5.13.0-chrome` (official zip SHA-256 
 
 ## 7. Existing deployment
 
-The live instance is the Docker Compose deployment on the owner's Proxmox LXC described in [lxc-ip-testing.md](docs/lxc-ip-testing.md), behind Nginx Proxy Manager for the public HTTPS origin. It holds the owner's real data even though its project name contains `test`. Host paths, the private `.env`, the proxy peer, management addresses and backup file names are recorded in the owner's private notes, not here.
+The live instance is a Docker Compose deployment on the owner's Proxmox LXC (set up like [lxc-ip-testing.md](docs/lxc-ip-testing.md)), behind a reverse proxy for the public HTTPS origin, and it holds real data. Host names, addresses, ports, paths, the private `.env`, the proxy peer, management addresses and backup file names are recorded in the owner's private notes, not here.
 
 | Item | Value |
 | --- | --- |
@@ -178,7 +178,7 @@ The live instance is the Docker Compose deployment on the owner's Proxmox LXC de
 | GeoLite | Switched to app-managed in the private `.env`; the owner still needs to enter MaxMind credentials |
 | Disk | Docker build cache cleared before the deploy; clear it again before the next one |
 
-How deployments are done: an agent uses Remote Control on the owner's PC (`ATIK-NEWPC`, `D:\Projects\BookmarksSync`) to reach the LXC, deploys merged `main`, backs up and verifies first, and keeps the newest backup. A separate historical service on `127.0.0.1:18080` must be preserved.
+How deployments are done: an agent works from the owner's workstation (through Remote Control) to reach the LXC, deploys merged `main` only when the owner authorizes it, backs up and verifies first, and keeps the newest backup. Other services on that host must be preserved; the private notes list them.
 
 Non-destructive checks on the LXC:
 
@@ -217,7 +217,7 @@ Still open, in rough priority order:
 
 **Claude projects (cloud):** the project coordinator starts one thread per task. Threads branch from `main`, open a pull request, and merge through the GitHub API once CI is green. Cloud sessions cannot reach the LXC; use Remote Control on the owner's PC for that. Project files (spec, screenshots, design notes) live in the project's shared folder, not in Git.
 
-**Codex Desktop or Claude Code Desktop:** open `D:\Projects\BookmarksSync` and start with:
+**Codex Desktop or Claude Code Desktop:** open your local clone and start with:
 
 ```text
 Read AGENTS.md and PROJECT_HANDOFF.md, then inspect git status, branch and

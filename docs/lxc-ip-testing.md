@@ -1,7 +1,11 @@
-# Isolated Docker test on the LXC at 192.168.10.226
+# Isolated Docker test on an LXC reached by IP address
+
+> Examples use the reserved documentation address `192.0.2.50` and port `18090`.
+> Replace them with your own LXC address and a free port; keep real addresses in
+> your private operator notes, not in this repository.
 
 This guide runs a disposable BookmarksSync Compose deployment on the Debian 13
-amd64 LXC at `192.168.10.226`. You reach it from a workstation through an SSH
+amd64 LXC at `192.0.2.50`. You reach it from a workstation through an SSH
 tunnel. It runs beside any existing BookmarksSync service and leaves that
 service alone. It does not stop the service, upgrade packages, reuse the
 default image tag, or reuse the default Compose project and volumes.
@@ -11,26 +15,26 @@ default image tag, or reuse the default Compose project and volumes.
 | Source clone | `/opt/bookmarksync-lxc-test`, branch `build/bookmarksync` |
 | Compose project | `bookmarksync-lxc-test` (always passed with `-p`) |
 | Image tag | `bookmarksync:lxc-test` (never `bookmarksync:local`) |
-| Host port | `127.0.0.1:18081` on the LXC only |
-| Public URL | `http://localhost:18081` |
+| Host port | `127.0.0.1:18090` on the LXC only |
+| Public URL | `http://localhost:18090` |
 | Backups | `/srv/bookmarksync-lxc-test-backups` (outside the clone) |
 | Test admin | `lxc-admin` |
 
-## Why use a tunnel instead of `http://192.168.10.226`
+## Why use a tunnel instead of `http://192.0.2.50`
 
 The server accepts plain `http://` public URLs only for loopback hosts
 (`internal/config/config.go`). Website session cookies use `__Host-` names with
 `Secure`, and unsafe requests must match the configured origin exactly.
-`http://192.168.10.226:18081` is therefore rejected as intended. **Do not
+`http://192.0.2.50:18090` is therefore rejected as intended. **Do not
 weaken or disable this HTTPS validation.**
 
 The tunnel connects to the LXC by its IP over SSH. The browser still sees the
-loopback origin `http://localhost:18081`, which matches the public URL. Use a
+loopback origin `http://localhost:18090`, which matches the public URL. Use a
 browser that treats `http://localhost` as a secure context, such as Chrome, Edge,
 Brave or Firefox.
 
 To browse by IP directly, use a real TLS reverse proxy with a certificate the
-workstation trusts. Set the public URL to that exact `https://192.168.10.226:<port>`
+workstation trusts. Set the public URL to that exact `https://192.0.2.50:<port>`
 origin and set `BOOKMARKSYNC_TRUSTED_PROXIES` to the proxy's peer address. See
 [network access](network-access.md) and [authentication](authentication.md).
 That setup is optional and outside this guide: it has not been tested here, and
@@ -41,7 +45,7 @@ this guide gives no proxy install commands.
 - The Proxmox operator has already enabled Docker in the LXC (nesting and any
   keyctl settings the host needs). Docker Engine and the Compose v2 plugin
   already work there.
-- You have a root shell on the LXC (`ssh root@192.168.10.226`). Every LXC command
+- You have a root shell on the LXC (`ssh root@192.0.2.50`). Every LXC command
   below runs as root.
 - The LXC has outbound network access. The image build downloads pinned Go
   modules and rclone.
@@ -54,13 +58,11 @@ Check the tools first. This changes nothing:
 docker version --format '{{.Server.Version}}'
 docker compose version
 command -v git curl python3 flock timeout realpath
-ss -H -ltn 'sport = :18081'
+ss -H -ltn 'sport = :18090'
 ```
 
 The port check should print nothing. If it shows a listener, choose another free
-port and replace every `18081` below; do not stop the existing listener. Port
-`18080` was already occupied during validation, which is why this guide uses
-`18081`.
+port and replace every `18090` below; do not stop the existing listener.
 
 Install missing `git` or `curl` packages as needed. Do **not** run
 `apt-get upgrade` or `full-upgrade` on this LXC:
@@ -101,8 +103,8 @@ cat > .env <<'EOF'
 COMPOSE_PROJECT_NAME=bookmarksync-lxc-test
 BOOKMARKSYNC_IMAGE=bookmarksync:lxc-test
 BOOKMARKSYNC_HTTP_BIND=127.0.0.1
-BOOKMARKSYNC_HTTP_PORT=18081
-BOOKMARKSYNC_PUBLIC_URL=http://localhost:18081
+BOOKMARKSYNC_HTTP_PORT=18090
+BOOKMARKSYNC_PUBLIC_URL=http://localhost:18090
 BOOKMARKSYNC_MANAGEMENT_CIDRS=127.0.0.1/32,::1/128
 EOF
 stat -c '%U:%G %a %n' .env      # expect: root:root 600 .env
@@ -178,10 +180,10 @@ and check again. Wait until `ps` shows the service as `healthy`.
 ## 5. Check health on the LXC
 
 ```bash
-curl --fail --silent --show-error http://127.0.0.1:18081/healthz; echo
-curl --fail --silent --show-error http://127.0.0.1:18081/readyz; echo
-curl --fail --silent --show-error http://127.0.0.1:18081/api/v1/version; echo
-curl --silent --output /dev/null --write-out '%{http_code}\n' http://192.168.10.226:18081/healthz || true
+curl --fail --silent --show-error http://127.0.0.1:18090/healthz; echo
+curl --fail --silent --show-error http://127.0.0.1:18090/readyz; echo
+curl --fail --silent --show-error http://127.0.0.1:18090/api/v1/version; echo
+curl --silent --output /dev/null --write-out '%{http_code}\n' http://192.0.2.50:18090/healthz || true
 ```
 
 The first three commands should succeed. The last one should fail to connect,
@@ -210,18 +212,18 @@ The Compose service is named `bookmarksync`, not `app`.
 On the workstation, keep this command running in its own terminal:
 
 ```bash
-ssh -N -L 18081:127.0.0.1:18081 root@192.168.10.226
+ssh -N -L 18090:127.0.0.1:18090 root@192.0.2.50
 ```
 
 From a second workstation terminal:
 
 ```bash
-curl --fail http://localhost:18081/healthz
-curl --fail http://localhost:18081/readyz
-curl --fail http://localhost:18081/api/v1/version
+curl --fail http://localhost:18090/healthz
+curl --fail http://localhost:18090/readyz
+curl --fail http://localhost:18090/api/v1/version
 ```
 
-Then use the browser at `http://localhost:18081`:
+Then use the browser at `http://localhost:18090`:
 
 1. Sign in as `lxc-admin`.
 2. Create a folder and a bookmark inside it.
@@ -235,7 +237,7 @@ Use a **disposable browser profile**. Syncing replaces bookmarks, so never test
 with your everyday profile.
 
 1. In floccus, add a **Nextcloud Bookmarks** account with server URL
-   `http://localhost:18081`, the same origin as the public URL.
+   `http://localhost:18090`, the same origin as the public URL.
 2. Use the login action. Sign in to BookmarksSync in the tab it opens, confirm
    the account, and select **Approve connection** (see
    [Login Flow v2](login-flow-v2.md)).
@@ -247,7 +249,7 @@ with your everyday profile.
 Accept floccus's plain-HTTP or permission prompts only for this loopback tunnel.
 If the wizard does not finish, use the CLI credential and profile-import path in
 [floccus compatibility](floccus-compatibility.md#setting-up-a-floccus-profile-initial-isolated-gate)
-with `"url": "http://localhost:18081/"`. The CLI prints the secret once, so treat
+with `"url": "http://localhost:18090/"`. The CLI prints the secret once, so treat
 your terminal scrollback as sensitive:
 
 ```bash
@@ -290,7 +292,7 @@ BOOKMARKSYNC_VERSION="0.0.0-${commit:0:12}" \
 BOOKMARKSYNC_DATE="$(git show -s --format=%cI "$commit")" \
   docker compose -p bookmarksync-lxc-test build bookmarksync
 docker compose -p bookmarksync-lxc-test up -d --no-build bookmarksync
-curl --fail http://127.0.0.1:18081/readyz; echo
+curl --fail http://127.0.0.1:18090/readyz; echo
 ```
 
 The named volumes `bookmarksync-lxc-test_bookmarksync-data` and

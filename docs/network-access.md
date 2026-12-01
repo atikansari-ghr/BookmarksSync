@@ -32,7 +32,7 @@ If the database is missing or invalid, health checks and all other traffic are d
 
 ## Reverse proxies
 
-Set `BOOKMARKSYNC_TRUSTED_PROXIES` to comma-separated CIDR ranges for the actual proxy peers (for example `127.0.0.1/32` or `192.168.10.0/24`). Only these peers may supply the visitor address, and only through `X-Forwarded-For`. The proxy chain must append its connecting peer at each hop. Configure every proxy hop that can connect to BookmarksSync. Missing or malformed chains from a trusted proxy are denied.
+Set `BOOKMARKSYNC_TRUSTED_PROXIES` to comma-separated CIDR ranges for the actual proxy peers (for example `127.0.0.1/32` or `192.0.2.0/24`). Only these peers may supply the visitor address, and only through `X-Forwarded-For`. The proxy chain must append its connecting peer at each hop. Configure every proxy hop that can connect to BookmarksSync. Missing or malformed chains from a trusted proxy are denied.
 
 `Forwarded`, `X-Real-IP`, and `CF-Connecting-IP` are ignored. Ensure the final proxy sets or appends a valid XFF chain and prevent direct access around it. Do not trust whole LAN ranges unless every host in that range is a controlled proxy.
 
@@ -105,8 +105,8 @@ Example service environment:
 
 ```ini
 BOOKMARKSYNC_GEOIP_DB=/var/lib/bookmarksync-geoip/GeoLite2-Country.mmdb
-BOOKMARKSYNC_TRUSTED_PROXIES=127.0.0.1/32,192.168.10.20/32
-BOOKMARKSYNC_MANAGEMENT_CIDRS=192.168.10.0/24
+BOOKMARKSYNC_TRUSTED_PROXIES=127.0.0.1/32,192.0.2.20/32
+BOOKMARKSYNC_MANAGEMENT_CIDRS=192.0.2.0/24
 # host (default with BOOKMARKSYNC_GEOIP_DB) or app; see "Managing the database from the admin UI"
 BOOKMARKSYNC_GEOIP_UPDATES=host
 ```

@@ -144,14 +144,14 @@ func TestCountryPolicyDefaultsAndExplicitManagementCIDRs(t *testing.T) {
 		t.Fatalf("DefaultPolicy = %#v, want allow IN,SA", policy)
 	}
 	lookup := countryMap{"198.51.100.1": "SA", "198.51.100.2": "US", "198.51.100.3": ""}
-	management, err := ParseCIDRs("192.168.10.0/24")
+	management, err := ParseCIDRs("172.20.30.0/24")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
 		ip   string
 		want bool
-	}{{"198.51.100.1", true}, {"198.51.100.2", false}, {"198.51.100.3", false}, {"192.168.10.25", true}, {"192.168.11.25", false}, {"127.0.0.1", false}} {
+	}{{"198.51.100.1", true}, {"198.51.100.2", false}, {"198.51.100.3", false}, {"172.20.30.25", true}, {"172.20.31.25", false}, {"127.0.0.1", false}} {
 		got, err := CountryAllowed(netip.MustParseAddr(tc.ip), policy, management, lookup)
 		if err != nil || got != tc.want {
 			t.Errorf("CountryAllowed(%s) = %v, %v; want %v", tc.ip, got, err, tc.want)
@@ -261,7 +261,7 @@ func TestCountryDatabaseReturnsUnknownForPrivateAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	got, err := db.LookupCountry(netip.MustParseAddr("192.168.10.2"))
+	got, err := db.LookupCountry(netip.MustParseAddr("172.20.30.2"))
 	if err != nil || got != "" {
 		t.Fatalf("private lookup = %q, %v; want unknown", got, err)
 	}

@@ -160,7 +160,7 @@ CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags "-s -w -X $V
 ## Limitations
 
 - Server deployment and release validation target Linux amd64. Portable development adapters do not provide native Windows server support.
-- To test on the LXC at `192.168.10.226`, follow the [isolated IP testing guide](docs/lxc-ip-testing.md), including Docker setup, SSH access, admin creation and browser checks.
+- To test on an LXC reached by its IP address, follow the [isolated IP testing guide](docs/lxc-ip-testing.md), including Docker setup, SSH access, admin creation and browser checks.
 - The server speaks plain HTTP and is intended to sit behind a TLS-terminating proxy.
 - Trusted proxies are supported when their CIDRs are explicitly configured; only their `X-Forwarded-For` chain is used. See [docs/network-access.md](docs/network-access.md).
 - Floccus authentication is per request (HTTP Basic with a per-device app secret) and is independent of website sessions and API tokens.

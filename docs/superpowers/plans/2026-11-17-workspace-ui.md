@@ -28,7 +28,7 @@
 - Link checks may contact public destinations only; exclusions can narrow checks, never allow private destinations.
 - Country restrictions and trusted-proxy policy remain in Operations (milestone 5), not this workspace milestone.
 - Keep applied migrations immutable; Identity/API Favorites now uses migration 0004. This plan adds migration 0005 for link checks and 0006 for system settings/activity.
-- Keep Linux and Windows builds working. Do not deploy to `192.168.10.226` in this milestone.
+- Keep Linux and Windows builds working. Do not deploy to the owner's LXC (address kept in private notes) in this milestone.
 - Favorites behavior is approved and implemented in the Identity/API milestone as per-user bookmark metadata across placements. This workspace milestone may add its UI using the existing favorites API; do not add a second Favorites schema.
 
 ## Review Focus

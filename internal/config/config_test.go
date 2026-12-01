@@ -29,7 +29,7 @@ func TestNetworkAccessEnvironmentConfiguration(t *testing.T) {
 		case config.EnvTrustedProxies:
 			return "10.0.0.0/8, 2001:db8::/32"
 		case config.EnvManagementCIDRs:
-			return "192.168.10.0/24"
+			return "172.20.30.0/24"
 		case config.EnvGeoIPDB:
 			return "./GeoLite2-Country.mmdb"
 		}
@@ -42,7 +42,7 @@ func TestNetworkAccessEnvironmentConfiguration(t *testing.T) {
 	if len(cfg.TrustedProxies) != 2 || cfg.TrustedProxies[0].String() != "10.0.0.0/8" || cfg.TrustedProxies[1].String() != "2001:db8::/32" {
 		t.Errorf("trusted proxies = %v", cfg.TrustedProxies)
 	}
-	if len(cfg.ManagementCIDRs) != 1 || cfg.ManagementCIDRs[0].String() != "192.168.10.0/24" {
+	if len(cfg.ManagementCIDRs) != 1 || cfg.ManagementCIDRs[0].String() != "172.20.30.0/24" {
 		t.Errorf("management CIDRs = %v", cfg.ManagementCIDRs)
 	}
 	if cfg.GeoIPDBPath != "./GeoLite2-Country.mmdb" {
