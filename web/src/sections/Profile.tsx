@@ -6,6 +6,7 @@ import { Avatar } from '../components/Avatar'
 import { ConfirmDialog, Dialog } from '../components/Dialog'
 import { PhotoUploadStep } from '../components/PhotoCropper'
 import { useLoad } from './useLoad'
+import { InfoTip } from '../help/InfoTip'
 
 /** GET /api/v1/me */
 export interface BasicUser {
@@ -61,7 +62,7 @@ export function ProfileSection() {
   const me = load.state === 'ready' ? load.data : null
   const id = useId()
   return (
-    <section className="panel glass profile-summary" aria-labelledby={id}>
+    <section className="panel glass profile-summary" aria-labelledby={id} data-tour="profile-summary">
       <h2 id={id} className="visually-hidden">Profile</h2>
       {load.state === 'loading' && <Busy label="Loading your profile…" />}
       {(load.state === 'error' || load.state === 'unavailable') && <p className="muted">Your profile details could not be loaded right now.</p>}
@@ -73,6 +74,7 @@ export function ProfileSection() {
             <p className="profile-login">
               {me.fullName && <span className="wrap-anywhere">{me.username}</span>}
               <span className={me.isAdmin ? 'role-pill admin' : 'role-pill'}>{me.isAdmin ? 'Administrator' : 'User'}</span>
+              <InfoTip label="profile changes" article="user/account-security">Only administrators can change login names, full names and profile photos, in the app and on the server.</InfoTip>
             </p>
             <ul className="profile-facts">
               <li className={me.email ? 'fact ok' : 'fact'}>

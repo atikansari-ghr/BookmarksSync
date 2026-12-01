@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { ApiError } from '../api'
 import { useApp } from '../context'
+import { InfoTip } from '../help/InfoTip'
 
 type Decision = { allowed: boolean; reason: string; country: string; rule?: string }
 type Rule = { action: 'block' | 'trust'; cidr: string; description: string; expiresAt: string | null; expiresLocal: string; active: boolean }
@@ -190,7 +191,7 @@ export function AdminNetworkPolicy() {
         <div className="admin-brand-grid">
           <label className="field"><span>Country rule</span><select aria-label="Country rule" value={draft.mode} onChange={(e) => edit({ mode: e.target.value as Draft['mode'] })}><option value="allow">Allow only listed countries</option><option value="block">Block listed countries</option></select></label>
           <label className="field"><span>Countries</span><input aria-label="Country codes" value={draft.countries} onChange={(e) => edit({ countries: e.target.value })} placeholder="IN, SA" /><span className="muted small">Two-letter ISO codes, comma-separated (for example SA for Saudi Arabia, IN for India).</span></label>
-          <label className="field"><span>Unknown locations</span><select aria-label="Unknown locations" value={draft.unknownCountry} onChange={(e) => edit({ unknownCountry: e.target.value as Draft['unknownCountry'] })}><option value="deny">Deny (recommended)</option><option value="allow">Allow</option></select><span className="muted small">Used when the database is missing or has no country for an address.</span></label>
+          <div className="field-tip-row"><label className="field"><span>Unknown locations</span><select aria-label="Unknown locations" value={draft.unknownCountry} onChange={(e) => edit({ unknownCountry: e.target.value as Draft['unknownCountry'] })}><option value="deny">Deny (recommended)</option><option value="allow">Allow</option></select><span className="muted small">Used when the database is missing or has no country for an address.</span></label><InfoTip label="unknown locations" article="admin/network-access">Applies when an address has no country, including when the country database is missing. Deny keeps the server closed except for management networks.</InfoTip></div>
           <label className="field"><span>Time zone for dates</span><input aria-label="Time zone" value={draft.timeZone} onChange={(e) => edit({ timeZone: e.target.value })} placeholder="Asia/Riyadh" /><span className="muted small">IANA name. Times are stored in UTC.</span></label>
         </div>
       </fieldset>
@@ -228,7 +229,7 @@ export function AdminNetworkPolicy() {
         <div className="admin-brand-grid">
           <label className="field"><span>Also test an address (optional)</span><input aria-label="Test address" value={testAddress} onChange={(e) => setTestAddress(e.target.value)} placeholder="198.51.100.7" /></label>
         </div>
-        <div className="actions"><button type="button" className="btn outline" onClick={() => void runPreview()}>Preview</button></div>
+        <div className="actions"><button type="button" className="btn outline" data-tour="policy-preview" onClick={() => void runPreview()}>Preview</button></div>
         {preview && <div className="netpol-preview" aria-label="Preview result">
           <p>You ({preview.you.ip || 'unknown'}): now <DecisionText d={preview.you.current} />; after the change <DecisionText d={preview.you.proposed} />.</p>
           {preview.test && <p>{preview.test.ip}: now <DecisionText d={preview.test.current} />; after the change <DecisionText d={preview.test.proposed} />.</p>}
@@ -238,7 +239,7 @@ export function AdminNetworkPolicy() {
       </fieldset>
 
       <div className="actions">
-        <button className="btn primary" type="submit" disabled={busy || !!pending || (needsRisk && !acceptRisk)}>Apply change</button>
+        <button className="btn primary" type="submit" data-tour="policy-apply" disabled={busy || !!pending || (needsRisk && !acceptRisk)}>Apply change</button>
         <button className="btn ghost" type="button" disabled={busy || !!pending} onClick={() => { setDraft(toDraft(state.policy)); setPreview(null); setNeedsRisk(false) }}>Discard edits</button>
         <button className="btn ghost" type="button" disabled={busy || !!pending || !history.some((h) => h.id !== state.version && h.state === 'confirmed')} onClick={() => void undoLast()}>Undo last change</button>
       </div>

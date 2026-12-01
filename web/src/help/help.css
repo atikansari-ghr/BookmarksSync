@@ -1,0 +1,118 @@
+/* Help & Guides, tooltips, help dialogs and walkthroughs (spec sections 9 and 10).
+ * Layering follows the z-index scale in refine.css: tips at --z-popover, the
+ * walkthrough at --z-tour, modal dialogs above both. */
+
+/* ---- page header help buttons and the first sign-in message ---- */
+.page-help { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.help-intro { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px;
+  padding: 12px 16px; margin-bottom: 16px; border-radius: var(--card-radius); border: 1px solid var(--selected-border); background: var(--selected-bg); }
+.help-intro p { margin: 0; flex: 1 1 320px; }
+.help-intro-actions { display: inline-flex; gap: 8px; flex-wrap: wrap; }
+.help-toast { position: fixed; z-index: var(--z-toast); left: 50%; bottom: 20px; transform: translateX(-50%);
+  max-width: min(560px, calc(100vw - 32px)); display: flex; gap: 12px; align-items: center; padding: 10px 16px;
+  background: var(--glass-strong); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
+
+/* ---- the help page ---- */
+.help-layout { display: grid; gap: 18px; min-width: 0; }
+.help-search { display: flex; gap: 8px; flex-wrap: wrap; }
+.help-search input { flex: 1 1 260px; min-width: 0; font: inherit; min-height: var(--control-h); padding: 7px var(--control-pad-x);
+  border-radius: var(--control-radius); border: 1px solid var(--control-border); background: var(--control-bg); color: var(--ink); }
+.help-search input:focus-visible { outline: none; border-color: var(--teal-bright); box-shadow: var(--focus); }
+.help-groups { display: grid; gap: 24px; }
+.help-group h2 { margin: 0 0 2px; font-size: 1.1rem; }
+.help-group > p { margin: 0 0 10px; }
+.help-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); }
+.help-card { display: flex; gap: 12px; align-items: flex-start; height: 100%; padding: 14px; border-radius: var(--card-radius);
+  border: 1px solid var(--line); color: var(--ink); text-decoration: none; transition: border-color .15s, background-color .15s; }
+.help-card:hover { border-color: var(--selected-border); background: var(--selected-bg); }
+.help-card:focus-visible { outline: none; box-shadow: var(--focus); border-color: var(--teal-bright); }
+.help-card-text { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.help-card-title { font-weight: 600; }
+.help-topic-icon { flex: none; display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 12px;
+  color: var(--accent-text); background: var(--selected-bg); border: 1px solid var(--selected-border); }
+.help-results h2, .help-replay h2 { margin-top: 0; font-size: 1.05rem; }
+.help-result-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.help-result-list li { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; }
+.help-result-list a { display: inline-flex; gap: 6px; align-items: center; color: var(--ink); }
+.help-result-list p { grid-column: 1 / -1; margin: 0; overflow-wrap: anywhere; }
+.help-result-list .pill { font-size: .75rem; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.help-tour-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* ---- articles ---- */
+.help-crumbs ol { list-style: none; display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; font-size: .9rem; color: var(--muted); }
+.help-crumbs li + li::before { content: "›"; margin-right: 4px; }
+.help-crumbs [aria-current] { color: var(--ink); font-weight: 600; }
+.help-article-grid { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr) 260px; align-items: start; }
+.help-article { min-width: 0; padding: 20px 24px; }
+.help-article-head { display: flex; gap: 14px; align-items: flex-start; }
+.help-article-head h2 { margin: 0 0 4px; font-size: 1.4rem; }
+.help-article-head p { margin: 0; }
+.help-article-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 4px; }
+.help-aside { display: grid; gap: 12px; position: sticky; top: 16px; }
+.help-aside nav { padding: 14px 16px; }
+.help-aside ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.help-aside li.sub { padding-left: 12px; font-size: .92rem; }
+.help-aside-title { margin: 0 0 8px; font-weight: 600; font-size: .85rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.guide-body { line-height: 1.6; overflow-wrap: anywhere; max-width: 75ch; }
+.guide-body h2 { font-size: 1.15rem; margin: 1.6em 0 .4em; scroll-margin-top: 16px; }
+.guide-body h3 { font-size: 1rem; margin: 1.2em 0 .3em; scroll-margin-top: 16px; }
+.guide-body ol, .guide-body ul { padding-left: 1.4em; }
+.guide-body li + li { margin-top: .3em; }
+.guide-body code { font-size: .9em; padding: 1px 5px; border-radius: 6px; background: var(--hover); border: 1px solid var(--line); }
+.guide-code { overflow-x: auto; padding: 12px 14px; border-radius: 10px; background: var(--hover); border: 1px solid var(--line); }
+.guide-code code { border: 0; padding: 0; background: none; white-space: pre; }
+.guide-callout { margin: 1em 0; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--selected-border); background: var(--selected-bg); }
+.guide-callout.warning { border-color: color-mix(in srgb, var(--danger) 45%, transparent); background: var(--danger-bg); }
+.guide-callout strong { display: block; font-size: .85rem; text-transform: uppercase; letter-spacing: .04em; }
+.guide-callout p { margin: 2px 0 0; }
+.guide-figure { margin: 1em 0; }
+.guide-figure-button { display: block; padding: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: none; cursor: zoom-in; max-width: 100%; }
+.guide-figure-button:focus-visible { outline: none; box-shadow: var(--focus); }
+.guide-figure img { display: block; max-width: 100%; height: auto; }
+.guide-figure figcaption { margin-top: 6px; font-size: .9rem; color: var(--muted); }
+.guide-zoom { display: block; max-width: 100%; max-height: 70vh; margin: 0 auto 12px; border-radius: 8px; }
+.help-dialog-body { max-height: min(60vh, 560px); overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+.dialog:has(.help-dialog-body) { width: min(720px, calc(100vw - 32px)); }
+
+@media (max-width: 900px) {
+  .help-article-grid { grid-template-columns: minmax(0, 1fr); }
+  .help-aside { position: static; }
+  .help-article { padding: 16px; }
+}
+
+/* ---- tooltips ---- */
+.info-tip { display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; margin-left: 4px; vertical-align: middle;
+  border: 0; border-radius: 50%; background: none; color: var(--accent-text); font-size: 15px; line-height: 1; cursor: help; }
+.info-tip:hover { background: var(--selected-bg); }
+.info-tip:focus-visible { outline: none; box-shadow: var(--focus); }
+@media (pointer: coarse) { .info-tip { width: 32px; height: 32px; } }
+.info-tip-box, .tour-card { position: fixed; z-index: var(--z-popover); box-sizing: border-box; overflow-y: auto; overflow-wrap: anywhere;
+  color: var(--ink); background: var(--glass-strong); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
+.info-tip-box { padding: 10px 12px; font-size: .9rem; line-height: 1.45; font-weight: 400; text-transform: none; letter-spacing: normal; }
+.info-tip-box .link-button { margin-top: 6px; }
+.info-tip-box::after, .tour-card::after { content: ""; position: absolute; width: 10px; height: 10px; background: inherit; border: inherit; transform: rotate(45deg); }
+.info-tip-box.side-top::after, .tour-card.side-top::after { bottom: -6px; left: calc(var(--arrow, 50%) - 5px); border-top: 0; border-left: 0; }
+.info-tip-box.side-bottom::after, .tour-card.side-bottom::after { top: -6px; left: calc(var(--arrow, 50%) - 5px); border-bottom: 0; border-right: 0; }
+.info-tip-box.side-left::after, .tour-card.side-left::after { right: -6px; top: calc(var(--arrow, 50%) - 5px); border-bottom: 0; border-left: 0; }
+.info-tip-box.side-right::after, .tour-card.side-right::after { left: -6px; top: calc(var(--arrow, 50%) - 5px); border-top: 0; border-right: 0; }
+.tour-card:not([style*="--arrow"])::after { display: none; }
+
+/* ---- walkthrough ---- */
+.tour-card { z-index: var(--z-tour); width: 360px; padding: 16px 16px 12px; }
+.tour-card h2 { margin: 0 0 6px; font-size: 1.05rem; outline: none; padding-right: 28px; }
+.tour-progress { margin: 0 0 4px; font-size: .8rem; color: var(--muted); }
+.tour-body p { margin: 0 0 12px; line-height: 1.5; }
+.tour-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; }
+.tour-nav { display: inline-flex; gap: 6px; }
+.tour-close { position: absolute; top: 8px; right: 8px; width: 30px; height: 30px; border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 20px; cursor: pointer; }
+.tour-close:hover { background: var(--hover); color: var(--ink); }
+.tour-close:focus-visible { outline: none; box-shadow: var(--focus); }
+.tour-ring { position: fixed; z-index: var(--z-tour); pointer-events: none; border-radius: 12px;
+  box-shadow: 0 0 0 3px var(--teal-bright), 0 0 0 9999px color-mix(in srgb, #000 28%, transparent); transition: all .18s ease; }
+:root[data-reduced-motion="true"] .tour-ring { transition: none; }
+@media (prefers-reduced-motion: reduce) { .tour-ring { transition: none; } }
+
+/* A field with its explanation button beside it (a button must not sit inside a label). */
+.field-tip-row { display: flex; align-items: flex-end; gap: 4px; min-width: 0; }
+.field-tip-row > .field { flex: 1 1 auto; min-width: 0; }
+.field-tip-row > .info-tip { margin-bottom: 9px; }

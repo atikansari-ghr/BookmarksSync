@@ -635,18 +635,19 @@ function Collection({ scopes, active, setActive, api, shareError, mode }: Return
             <input
               type="search"
               className="ws-search"
+              data-tour="bookmark-search"
               aria-label="Search bookmarks"
               placeholder="Search bookmarks…"
               value={qInput}
               onChange={(e) => setQInput(e.target.value)}
             />
             <SyncStatus updating={updating} stale={stale} onRetry={revalidate} />
-            <div className="seg" role="group" aria-label="Layout">
+            <div className="seg" role="group" aria-label="Layout" data-tour="bookmark-layout">
               <button type="button" className="icon-btn" aria-label="List view" aria-pressed={layout === 'list'} onClick={() => setLayout('list')}><ListIcon /></button>
               <button type="button" className="icon-btn" aria-label="Grid view" aria-pressed={layout === 'grid'} onClick={() => setLayout('grid')}><GridIcon /></button>
             </div>
             {canWrite && <button type="button" className="btn outline" onClick={() => setDialog({ kind: 'new-folder' })}>New folder</button>}
-            {canWrite && <button type="button" className="btn primary" onClick={() => setDialog({ kind: 'new-bookmark' })}>New bookmark</button>}
+            {canWrite && <button type="button" className="btn primary" data-tour="bookmark-new" onClick={() => setDialog({ kind: 'new-bookmark' })}>New bookmark</button>}
           </div>
           <div className="ws-subtools">
             {mode !== 'favorites' && <button type="button" className="btn ghost small" aria-pressed={favOnly} onClick={() => setFavOnly((v) => !v)}>Favorites only</button>}
@@ -669,7 +670,7 @@ function Collection({ scopes, active, setActive, api, shareError, mode }: Return
           )}
           {(
             <div className="ws-panes" data-keynav>
-              <div className="pane-tree">
+              <div className="pane-tree" data-tour="folder-tree">
                 <FolderTree
                   roots={roots}
                   expanded={expanded}
@@ -686,7 +687,7 @@ function Collection({ scopes, active, setActive, api, shareError, mode }: Return
                   carrying={carry?.drag.kind === 'folder' ? carry.drag.id : null}
                 />
               </div>
-              <section className="pane-list" aria-label={heading}>
+              <section className="pane-list" aria-label={heading} data-tour="bookmark-list">
                 <div className="pane-head">
                   <h2>{heading}</h2>
                   {list.state === 'ready' && <p className="muted small">{plural(items.length, 'bookmark')}{list.data.hasMore ? ' loaded' : ''}</p>}

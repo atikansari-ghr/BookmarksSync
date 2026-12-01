@@ -177,6 +177,7 @@ describe('profile section', () => {
     expect(within(profile).getByText('AL')).toBeInTheDocument()
     expect(within(profile).getByText(/Only an administrator can change/)).toBeInTheDocument()
     expect(within(profile).queryByRole('textbox')).not.toBeInTheDocument()
-    expect(within(profile).queryByRole('button')).not.toBeInTheDocument()
+    // The only control is the explanation of why the profile is read-only.
+    expect(within(profile).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['About profile changes'])
   })
 })

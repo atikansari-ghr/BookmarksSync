@@ -20,6 +20,8 @@ import { AccountPage } from './pages/SecurityPage'
 import { EnrollmentPage } from './pages/EnrollmentPage'
 import { InvitePage } from './pages/InvitePage'
 import { ownerKey, viewCache } from './viewCache'
+import { HelpPage } from './help/HelpPage'
+import { HelpProvider } from './help/HelpProvider'
 
 function currentPath() {
   return window.location.pathname.replace(/\/+$/, '') || '/'
@@ -44,6 +46,7 @@ export function App() {
   const themeTouched = useRef(false)
   const themeOwner = useRef<number | null>(null)
   const [reauth, setReauth] = useState<((ok: boolean) => void) | null>(null)
+  const [helpIntro, setHelpIntro] = useState(false)
 
   useEffect(() => {
     const onPop = () => setPath(currentPath())
@@ -79,6 +82,7 @@ export function App() {
         themeOwner.current = null
         setAppearanceState(DEFAULT_APPEARANCE)
         setLastWorkspace(undefined)
+        setHelpIntro(false)
       }
       setSession(s)
     },
@@ -108,11 +112,17 @@ export function App() {
     void client.request<{ settings: Record<string, string> }>('GET', '/api/v1/me/settings', undefined, { reauth: false }).then(({ settings }) => {
       if (!live) return
       setLastWorkspace(settings['ui.last-workspace'] ?? '')
+      setHelpIntro(settings['ui.help-intro-dismissed'] !== 'true')
       if (themeTouched.current) return
       setAppearanceState(appearanceFromSettings(settings))
     }).catch(() => undefined)
     return () => { live = false }
   }, [client, session?.user.id, session?.passwordChangeRequired])
+
+  const dismissHelpIntro = useCallback(() => {
+    setHelpIntro(false)
+    void client.request('PATCH', '/api/v1/me/settings', { 'ui.help-intro-dismissed': 'true' }, { reauth: false }).catch(() => undefined)
+  }, [client])
 
   const setAppearance = useCallback<AppContextValue['setAppearance']>((v) => {
     themeTouched.current = true
@@ -122,8 +132,8 @@ export function App() {
   useEffect(() => { applyAppearance(appearance) }, [appearance])
 
   const ctx: AppContextValue = useMemo(
-    () => ({ client, navigate, session, setSession: updateSession, leave: (url: string) => window.location.assign(url), appearance, setAppearance, lastWorkspace, setLastWorkspace, notice, presentation, setPresentation }),
-    [client, navigate, session, updateSession, appearance, setAppearance, lastWorkspace, notice, presentation],
+    () => ({ client, navigate, session, setSession: updateSession, leave: (url: string) => window.location.assign(url), appearance, setAppearance, lastWorkspace, setLastWorkspace, notice, presentation, setPresentation, helpIntro, dismissHelpIntro }),
+    [client, navigate, session, updateSession, appearance, setAppearance, lastWorkspace, notice, presentation, helpIntro, dismissHelpIntro],
   )
 
   let page
@@ -181,6 +191,9 @@ export function App() {
     case '/alerts':
       page = <AlertsPage />
       break
+    case '/help':
+      page = <HelpPage />
+      break
     case '/auth/invite':
       page = <InvitePage />
       break
@@ -193,7 +206,7 @@ export function App() {
 
   return (
     <AppContext.Provider value={ctx}>
-      {page}
+      <HelpProvider path={path}>{page}</HelpProvider>
       {reauth && (
         <ReauthDialog
           onDone={(ok) => {

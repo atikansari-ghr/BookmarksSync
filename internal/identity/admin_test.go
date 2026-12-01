@@ -417,12 +417,12 @@ func strptr(v string) *string { return &v }
 func TestInterfaceStyleSettingsRejectUnknownValues(t *testing.T) {
 	e := newFactorEnv(t)
 	ctx := context.Background()
-	for key, valid := range map[string]string{"ui.style": "hybrid", "ui.accent": "warm", "ui.reduced-motion": "true", "ui.last-workspace": "admin"} {
+	for key, valid := range map[string]string{"ui.style": "hybrid", "ui.accent": "warm", "ui.reduced-motion": "true", "ui.last-workspace": "admin", "ui.help-intro-dismissed": "true"} {
 		if _, err := e.svc.UpdateSettings(ctx, e.alice.ID, map[string]*string{key: &valid}); err != nil {
 			t.Errorf("valid %s rejected: %v", key, err)
 		}
 	}
-	for key, invalid := range map[string]string{"ui.style": "neon", "ui.accent": "ocean-glass", "ui.reduced-motion": "yes", "ui.last-workspace": "/admin"} {
+	for key, invalid := range map[string]string{"ui.style": "neon", "ui.accent": "ocean-glass", "ui.reduced-motion": "yes", "ui.last-workspace": "/admin", "ui.help-intro-dismissed": "false"} {
 		if _, err := e.svc.UpdateSettings(ctx, e.alice.ID, map[string]*string{key: &invalid}); !errors.Is(err, identity.ErrInvalid) {
 			t.Errorf("accepted %s=%q: %v", key, invalid, err)
 		}

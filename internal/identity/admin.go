@@ -383,6 +383,9 @@ var settingValidators = map[string]func(string) bool{
 	// The administrator workspace to return to. Non-administrators always enter My
 	// Bookmarks, and demotion deletes a saved "admin" value.
 	"ui.last-workspace": func(v string) bool { return v == "admin" || v == "bookmarks" },
+	// Set once the person dismisses the first sign-in message that introduces Help &
+	// Guides (spec section 10), so it is never shown again on any browser.
+	"ui.help-intro-dismissed": func(v string) bool { return v == "true" },
 	"ui.timezone": func(v string) bool {
 		if v == "" || len(v) > 64 || v == "Local" || strings.Contains(v, "..") || strings.HasPrefix(v, "/") {
 			return false

@@ -5,6 +5,7 @@ import { Busy, CopyButton, Reveal, formatTime } from './common'
 import { Dialog } from './Dialog'
 import { Avatar } from './Avatar'
 import { PhotoUploadStep } from './PhotoCropper'
+import { InfoTip } from '../help/InfoTip'
 
 const PAGE_SIZE = 25
 type Page = { users: AdminUser[]; page: number; limit: number; hasMore: boolean }
@@ -73,9 +74,9 @@ export function AdminUsers() {
     <section className="ws-card glass admin-section" aria-labelledby="users-title">
       <div className="admin-section-head">
         <div><h2 id="users-title">Accounts</h2><p className="muted small">Invite people, issue temporary passwords, and manage roles. Passwords and invitation links are never shown in this list.</p></div>
-        <button type="button" className="btn primary" onClick={() => { setNotice(''); setAdding(true) }}>Add user</button>
+        <button type="button" className="btn primary" data-tour="users-add" onClick={() => { setNotice(''); setAdding(true) }}>Add user</button>
       </div>
-      <form className="admin-user-filters" onSubmit={search} role="search">
+      <form className="admin-user-filters" onSubmit={search} role="search" data-tour="users-filters">
         <label className="field grow"><span>Search accounts</span><input type="search" value={query} maxLength={128} placeholder="Login name, full name or email" onChange={(e) => setQuery(e.target.value)} /></label>
         <label className="field"><span>Role</span><select value={filters.role} onChange={(e) => filter({ role: e.target.value as Filters['role'] })}><option value="">All roles</option><option value="admin">Administrators</option><option value="user">Users</option></select></label>
         <label className="field"><span>State</span><select value={filters.state} onChange={(e) => filter({ state: e.target.value as Filters['state'] })}><option value="">All states</option><option value="active">Active</option><option value="pending">Pending</option><option value="suspended">Suspended</option></select></label>
@@ -85,7 +86,7 @@ export function AdminUsers() {
       {notice && <p className="notice" role="status">{notice}</p>}
       {!data ? (loading ? <Busy label="Loading accounts" /> : null) : users.length === 0 ? <p className="muted">{filters.q || filters.role || filters.state ? 'No accounts match these filters.' : 'No accounts yet.'}</p> : (
         <div className="users-table-wrap">
-          <table className="users-table" aria-busy={loading} aria-label="Accounts">
+          <table className="users-table" aria-busy={loading} aria-label="Accounts" data-tour="users-table">
             <thead>
               <tr>
                 <th scope="col">User</th>
@@ -265,7 +266,7 @@ function AddUserDialog({ onChanged, onClose }: { onChanged: () => void; onClose:
     <Dialog title="Add user" onClose={onClose} initialFocus={first}>
       <form className="stack compact" onSubmit={submit} noValidate>
         <fieldset className="field">
-          <legend>How will they sign in first?</legend>
+          <legend>How will they sign in first? <InfoTip label="first sign-in options" article="admin/users">An invitation lets them choose their own password and needs email delivery. A temporary password must be changed at first sign-in.</InfoTip></legend>
           {([['invitation', 'Email invitation', 'Sends a single-use link valid for 48 hours. They choose their own password.'], ['temporary', 'Temporary password', 'Generates a password you pass on. They must change it at first sign-in.'], ['password', 'Set password', 'You choose the password now.']] as const).map(([value, label, hint]) => (
             <div key={value} className="check"><input id={`${id}-${value}`} type="radio" name={`${id}-method`} value={value} aria-describedby={`${id}-${value}-hint`} checked={method === value} onChange={() => { setMethod(value); setNoEmail(false); setError('') }} /><label htmlFor={`${id}-${value}`}>{label}</label><small id={`${id}-${value}-hint`} className="muted">{hint}</small></div>
           ))}
