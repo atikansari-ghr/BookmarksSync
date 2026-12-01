@@ -103,7 +103,7 @@ describe('admin workspace', () => {
     mockServer(adminRoutes())
     const { unmount } = render(<App />)
     expect(await screen.findByText('sam')).toBeInTheDocument()
-    expect(screen.getByText('2 KB')).toBeInTheDocument()
+    expect(screen.getByText(/^2 KB · /)).toBeInTheDocument()
     unmount()
     go('/admin/activity#admin')
     render(<App />)

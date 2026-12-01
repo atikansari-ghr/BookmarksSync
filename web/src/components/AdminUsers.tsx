@@ -84,33 +84,25 @@ export function AdminUsers() {
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="notice" role="status">{notice}</p>}
       {!data ? (loading ? <Busy label="Loading accounts" /> : null) : users.length === 0 ? <p className="muted">{filters.q || filters.role || filters.state ? 'No accounts match these filters.' : 'No accounts yet.'}</p> : (
-        <ul className="admin-users" aria-busy={loading}>
-          {users.map((user) => (
-            <li key={user.id} className="admin-user">
-              <div className="admin-user-account">
-                <Avatar className="admin-avatar" user={user} />
-                <div className="admin-user-name">
-                  <strong className="wrap-anywhere">{user.username}</strong>
-                  {user.fullName && <span className="muted small wrap-anywhere">{user.fullName}</span>}
-                  {session?.user.id === user.id && <span className="muted small">(you)</span>}
-                </div>
-              </div>
-              <div className="admin-user-cell"><span className="admin-user-label">Role</span>{user.isAdmin ? 'Administrator' : 'User'}</div>
-              <div className="admin-user-cell"><span className="admin-user-label">State</span><span className="row wrap"><StateBadge user={user} />{user.passwordChangeRequired && <span className="badge warn">Must change password</span>}</span></div>
-              <div className="admin-user-cell small">
-                <span>Created {formatDate(user.createdAt)}</span>
-                <span>Last sign-in: {user.lastSignInAt ? formatTime(user.lastSignInAt) : 'Never'}</span>
-                {user.passwordChangeRequired && user.temporaryPasswordExpiresAt && <span>{expired(user.temporaryPasswordExpiresAt) ? 'Temporary password expired' : `Temporary password expires ${formatTime(user.temporaryPasswordExpiresAt)}`}</span>}
-              </div>
-              <div className="admin-user-cell small"><span className="admin-user-label">Usage</span><span>{plural(user.bookmarkCount, 'bookmark')}</span><span>{formatBytes(user.storageBytes)}</span><span>{plural(user.connectionCount, 'connection')}</span></div>
-              <div className="admin-user-actions">
-                <select aria-label={`Style default for ${user.username}`} value={themeDefaults[user.id] ?? ''} onChange={(e) => void setThemeDefault(user, e.target.value)}>{styles.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-                <button type="button" className="btn outline small" aria-label={`Manage ${user.username}`} onClick={() => { setNotice(''); setManaged(user) }}>Manage</button>
-              </div>
-              {user.state === 'pending' && <InvitationLine invitation={user.invitation} />}
-            </li>
-          ))}
-        </ul>
+        <div className="users-table-wrap">
+          <table className="users-table" aria-busy={loading} aria-label="Accounts">
+            <thead>
+              <tr>
+                <th scope="col">User</th>
+                <th scope="col">Role</th>
+                <th scope="col">State</th>
+                <th scope="col" className="num">Usage</th>
+                <th scope="col">Last sign-in</th>
+                <th scope="col"><span className="visually-hidden">Actions</span><span aria-hidden="true">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {users.map((user) => (
+                <UserRow key={user.id} user={user} you={session?.user.id === user.id} styleValue={themeDefaults[user.id] ?? ''} onStyle={(v) => void setThemeDefault(user, v)} onManage={() => { setNotice(''); setManaged(user) }} />
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       {data && (page > 0 || data.hasMore) && (
         <nav className="row wrap admin-user-paging" aria-label="Account pages">
@@ -122,6 +114,62 @@ export function AdminUsers() {
       {adding && <AddUserDialog onChanged={refresh} onClose={() => setAdding(false)} />}
       {managed && <ManageUserDialog user={managed} self={session?.user.id === managed.id} onChanged={refresh} onClose={() => setManaged(null)} />}
     </section>
+  )
+}
+
+/**
+ * One account: a table row on wide screens, a labelled card on phones (the same
+ * markup; CSS shows the cell labels and stacks the cells). Long names wrap; the
+ * full login name and full name are always present as text.
+ */
+function UserRow({ user, you, styleValue, onStyle, onManage }: { user: AdminUser; you: boolean; styleValue: string; onStyle: (v: string) => void; onManage: () => void }) {
+  const label = (text: string) => <span className="cell-label">{text}</span>
+  return (
+    <>
+      <tr className={user.state === 'pending' ? 'user-row has-invite' : 'user-row'}>
+        <th scope="row" className="user-cell">
+          <div className="user-ident">
+            <Avatar className="admin-avatar" user={user} />
+            <div className="user-names">
+              <strong className="wrap-anywhere">{user.fullName || user.username}</strong>
+              <span className="muted small wrap-anywhere">{user.fullName ? user.username : 'No full name'}{you && <span className="you"> (you)</span>}</span>
+            </div>
+          </div>
+        </th>
+        <td>{label('Role')}<span className={user.isAdmin ? 'role-pill admin' : 'role-pill'}>{user.isAdmin ? 'Administrator' : 'User'}</span></td>
+        <td>
+          {label('State')}
+          <span className="cell-stack">
+            <span className="row wrap tight"><StateBadge user={user} />{user.passwordChangeRequired && <span className="badge warn">Must change password</span>}</span>
+            {user.passwordChangeRequired && user.temporaryPasswordExpiresAt && <span className="muted small">{expired(user.temporaryPasswordExpiresAt) ? 'Temporary password expired' : `Temporary password expires ${formatTime(user.temporaryPasswordExpiresAt)}`}</span>}
+          </span>
+        </td>
+        <td className="num">
+          {label('Usage')}
+          <span className="cell-stack">
+            <span className="usage-main">{plural(user.bookmarkCount, 'bookmark')}</span>
+            <span className="muted small nowrap">{formatBytes(user.storageBytes)} · {plural(user.connectionCount, 'connection')}</span>
+          </span>
+        </td>
+        <td>
+          <span className="cell-stack">
+            <span title={user.lastSignInAt ? formatTime(user.lastSignInAt) : undefined}><span className="cell-label inline">Last sign-in: </span>{user.lastSignInAt ? formatShort(user.lastSignInAt) : 'Never'}</span>
+            <span className="muted small">Created {formatDate(user.createdAt)}</span>
+          </span>
+        </td>
+        <td className="actions-cell">
+          <div className="admin-user-actions">
+            <select className="small" aria-label={`Style default for ${user.username}`} value={styleValue} onChange={(e) => onStyle(e.target.value)}>{styles.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+            <button type="button" className="btn outline small" aria-label={`Manage ${user.username}`} onClick={onManage}>Manage</button>
+          </div>
+        </td>
+      </tr>
+      {user.state === 'pending' && (
+        <tr className="invite-row">
+          <td colSpan={6}><InvitationLine invitation={user.invitation} /></td>
+        </tr>
+      )}
+    </>
   )
 }
 
@@ -440,5 +488,6 @@ function ManageUserDialog({ user, self, onChanged, onClose }: { user: AdminUser;
 
 function expired(iso: string) { return new Date(iso).getTime() < Date.now() }
 function formatDate(iso: string) { const d = new Date(iso); return Number.isNaN(d.getTime()) ? 'unknown' : d.toLocaleDateString() }
-function plural(n: number, word: string) { return `${n} ${word}${n === 1 ? '' : 's'}` }
+function plural(n: number, word: string) { return `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}` }
+function formatShort(iso: string) { const d = new Date(iso); return Number.isNaN(d.getTime()) ? 'unknown' : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) }
 function formatBytes(value: number) { if (!value) return '0 B'; const n = Math.floor(Math.log(value) / Math.log(1024)); return `${(value / 1024 ** n).toLocaleString(undefined, { maximumFractionDigits: n ? 1 : 0 })} ${['B', 'KB', 'MB', 'GB', 'TB'][n]}` }

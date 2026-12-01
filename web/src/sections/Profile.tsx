@@ -1,7 +1,7 @@
-import { useState } from 'react'
-import { isCancelled, serverMessage } from '../api'
+import { useId, useRef, useState, type FormEvent } from 'react'
+import { ApiError, isCancelled, serverMessage } from '../api'
 import { useApp } from '../context'
-import { Busy, Section } from '../components/common'
+import { Busy } from '../components/common'
 import { Avatar } from '../components/Avatar'
 import { ConfirmDialog, Dialog } from '../components/Dialog'
 import { PhotoUploadStep } from '../components/PhotoCropper'
@@ -27,15 +27,16 @@ function formatDate(iso: string): string {
 }
 
 /**
- * The account profile. Only administrators change login name, full name and photo, so
- * an administrator gets Change picture / Delete picture here for their own account and
- * everyone else sees a read-only card.
+ * The profile summary at the top of Account security: picture, full name, login name,
+ * role, email verification and member-since. Only administrators change profiles, so
+ * an administrator gets Edit profile and Change photo for their own account (other
+ * accounts are edited under Administration → Users → Manage); everyone else sees a
+ * read-only summary, and the server refuses the profile and photo endpoints to them.
  */
 export function ProfileSection() {
-  const { client } = useApp()
+  const { client, navigate } = useApp()
   const [load, reload] = useLoad(() => client.request<BasicUser>('GET', '/api/v1/me'))
-  const [editing, setEditing] = useState(false)
-  const [deleting, setDeleting] = useState(false)
+  const [dialog, setDialog] = useState<'' | 'photo' | 'delete' | 'edit'>('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -50,51 +51,126 @@ export function ProfileSection() {
     setBusy(true); setError('')
     try {
       await client.request('DELETE', `/api/v1/admin/users/${id}/photo`)
-      setDeleting(false)
-      changed('Picture deleted.')
+      setDialog('')
+      changed('Photo removed.')
     } catch (e) {
-      if (!isCancelled(e)) setError(serverMessage(e, 'The picture could not be deleted.'))
+      if (!isCancelled(e)) setError(serverMessage(e, 'The photo could not be removed.'))
     } finally { setBusy(false) }
   }
 
   const me = load.state === 'ready' ? load.data : null
+  const id = useId()
   return (
-    <Section title="Profile">
+    <section className="panel glass profile-summary" aria-labelledby={id}>
+      <h2 id={id} className="visually-hidden">Profile</h2>
       {load.state === 'loading' && <Busy label="Loading your profile…" />}
       {(load.state === 'error' || load.state === 'unavailable') && <p className="muted">Your profile details could not be loaded right now.</p>}
       {me && (
-        <div className="profile">
-          <div className="profile-photo">
-            <Avatar className="profile-avatar" user={me} />
-            {me.isAdmin && (
-              <div className="profile-photo-actions">
-                <button type="button" className="btn primary small" onClick={() => { setNotice(''); setEditing(true) }}>Change picture</button>
-                {me.photoUrl && <button type="button" className="btn outline small" onClick={() => { setNotice(''); setError(''); setDeleting(true) }}>Delete picture</button>}
-              </div>
-            )}
+        <div className="profile-card">
+          <Avatar className="profile-avatar" user={me} />
+          <div className="profile-main">
+            <p className="profile-name wrap-anywhere">{me.fullName || me.username}</p>
+            <p className="profile-login">
+              {me.fullName && <span className="wrap-anywhere">{me.username}</span>}
+              <span className={me.isAdmin ? 'role-pill admin' : 'role-pill'}>{me.isAdmin ? 'Administrator' : 'User'}</span>
+            </p>
+            <ul className="profile-facts">
+              <li className={me.email ? 'fact ok' : 'fact'}>
+                <span className="fact-icon" aria-hidden="true">{me.email ? '✓' : '–'}</span>
+                {me.email ? <span>Verified email <span className="wrap-anywhere">{me.email}</span></span> : <span>No verified email</span>}
+              </li>
+              <li className="fact">
+                <span className="fact-icon" aria-hidden="true">◷</span>
+                <span>Member since {formatDate(me.createdAt)}</span>
+              </li>
+              {!me.fullName && <li className="fact"><span className="fact-icon" aria-hidden="true">–</span><span>Full name not set</span></li>}
+            </ul>
           </div>
-          {notice && <p className="notice" role="status">{notice}</p>}
-          <dl className="profile-fields">
-            <div><dt>Login name</dt><dd>{me.username}</dd></div>
-            <div><dt>Full name</dt><dd>{me.fullName || <span className="muted">Not set</span>}</dd></div>
-            <div><dt>Verified email</dt><dd>{me.email || <span className="muted">No verified email</span>}</dd></div>
-            <div><dt>Role</dt><dd>{me.isAdmin ? 'Administrator' : 'User'}</dd></div>
-            <div><dt>Member since</dt><dd>{formatDate(me.createdAt)}</dd></div>
-          </dl>
+          {me.isAdmin && (
+            <div className="profile-actions" data-tour="profile-actions">
+              <button type="button" className="btn outline small" onClick={() => { setNotice(''); setError(''); setDialog('edit') }}>Edit profile</button>
+              <button type="button" className="btn outline small" onClick={() => { setNotice(''); setDialog('photo') }}>Change photo</button>
+              {me.photoUrl && <button type="button" className="btn ghost small" onClick={() => { setNotice(''); setError(''); setDialog('delete') }}>Remove photo</button>}
+              <p className="muted small">Administrator controls. Other accounts: <a href="/admin/users" onClick={(e) => { e.preventDefault(); navigate('/admin/users') }}>Users → Manage</a>.</p>
+            </div>
+          )}
         </div>
       )}
-      <p className="muted small">{me?.isAdmin
-        ? 'As an administrator you can change your own picture here. Login names and full names are changed under Administration → Users.'
-        : 'Only an administrator can change your login name, full name or profile photo. Ask your administrator if something here is wrong.'}</p>
-      {me && editing && (
-        <Dialog title="Change picture" onClose={() => setEditing(false)}>
-          <PhotoUploadStep userId={me.id} label="Your picture" onCancel={() => setEditing(false)} onSaved={() => { setEditing(false); changed('Picture saved.') }} />
+      {notice && <p className="notice" role="status">{notice}</p>}
+      {me && !me.isAdmin && (
+        <p className="note profile-readonly" role="note">Profile details are read-only. Only an administrator can change your login name, full name or photo; ask your administrator if something here is wrong.</p>
+      )}
+      {me && dialog === 'edit' && <EditProfileDialog me={me} onClose={() => setDialog('')} onSaved={(m) => { setDialog(''); changed(m) }} />}
+      {me && dialog === 'photo' && (
+        <Dialog title="Change photo" onClose={() => setDialog('')}>
+          <PhotoUploadStep userId={me.id} label="Your photo" onCancel={() => setDialog('')} onSaved={() => { setDialog(''); changed('Photo saved.') }} />
         </Dialog>
       )}
-      {me && deleting && (
-        <ConfirmDialog title="Delete picture" message="Delete your profile picture? Your initials are shown instead." confirm="Delete picture" busy={busy} error={error}
-          onConfirm={() => void remove(me.id)} onCancel={() => setDeleting(false)} />
+      {me && dialog === 'delete' && (
+        <ConfirmDialog title="Remove photo" message="Remove your profile photo? Your initials are shown instead." confirm="Remove photo" busy={busy} error={error}
+          onConfirm={() => void remove(me.id)} onCancel={() => setDialog('')} />
       )}
-    </Section>
+    </section>
+  )
+}
+
+/**
+ * An administrator edits their own full name and login name through the same
+ * administrator endpoint as Users → Manage (recent sign-in required). Renaming a login
+ * that browser connections use needs an explicit acknowledgement, as there.
+ */
+function EditProfileDialog({ me, onClose, onSaved }: { me: BasicUser; onClose: () => void; onSaved: (message: string) => void }) {
+  const { client } = useApp()
+  const [fullName, setFullName] = useState(me.fullName)
+  const [username, setUsername] = useState(me.username)
+  const [confirmRename, setConfirmRename] = useState<number | null>(null)
+  const [acknowledged, setAcknowledged] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const first = useRef<HTMLInputElement>(null)
+
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    const name = username.trim()
+    if (!name) { setError('Enter a login name.'); return }
+    const body: Record<string, unknown> = { fullName: fullName.trim() }
+    if (name !== me.username) body.username = name
+    if (confirmRename !== null) {
+      if (!acknowledged) { setError('Confirm that your browser connections will need the new login name.'); return }
+      body.acknowledgeConnectionImpact = true
+    }
+    setBusy(true); setError('')
+    try {
+      const saved = await client.request<{ connectionsNeedUpdate?: number }>('PATCH', `/api/v1/admin/users/${me.id}/profile`, body)
+      onSaved(saved.connectionsNeedUpdate ? `Profile saved. Update the login name in ${saved.connectionsNeedUpdate} browser connection${saved.connectionsNeedUpdate === 1 ? '' : 's'}.` : 'Profile saved.')
+    } catch (err) {
+      if (isCancelled(err)) return
+      if (err instanceof ApiError && err.code === 'rename_affects_connections') {
+        setConfirmRename(1)
+        setError('')
+      } else if (err instanceof ApiError && err.code === 'conflict') setError(`The login name “${name}” is already used by another account.`)
+      else setError(serverMessage(err, 'The profile could not be saved.'))
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <Dialog title="Edit profile" onClose={onClose} initialFocus={first}>
+      <form className="stack compact" onSubmit={save} noValidate>
+        {error && <p className="error" role="alert">{error}</p>}
+        <label className="field"><span>Full name</span><input ref={first} value={fullName} maxLength={128} autoComplete="name" onChange={(e) => setFullName(e.target.value)} /></label>
+        <label className="field"><span>Login name</span><input value={username} maxLength={64} autoComplete="username" onChange={(e) => { setUsername(e.target.value); setConfirmRename(null); setAcknowledged(false) }} /></label>
+        {confirmRename !== null && (
+          <label className="check warning-box">
+            <input type="checkbox" checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} />
+            <span>Your browser connections sign in with the current login name. After renaming, each one must be updated in Floccus.</span>
+          </label>
+        )}
+        <p className="muted small">Your photo is changed with Change photo. Passwords, passkeys and two-step verification are in the Security tab.</p>
+        <div className="actions">
+          <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn primary" disabled={busy}>Save profile</button>
+        </div>
+      </form>
+    </Dialog>
   )
 }
