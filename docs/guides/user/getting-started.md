@@ -46,6 +46,9 @@ Open **Security & appearance**, then the **Appearance** tab.
 3. Under **Colors**, choose light or dark.
 4. Optionally turn on **Reduce transparency** or **Reduce motion**.
 
+![The Appearance tab with the Hybrid, Clean and Glass styles](images/account-appearance.png)
+_The Appearance tab. The ⓘ next to Style explains the three styles._
+
 > **Note:** Your choice is saved to your account at once. An administrator can set a default style for your account, but your own choice always wins.
 
 ## Get help on any screen
@@ -53,3 +56,8 @@ Open **Security & appearance**, then the **Appearance** tab.
 - An **ⓘ** button next to a setting explains it in a sentence or two.
 - **Learn more** opens the matching guide.
 - **Show me how** starts a short walkthrough that only points at controls. It never clicks, saves or deletes anything for you.
+
+**Help & Guides** in the navigation lists every guide and lets you search them.
+
+![Help & Guides with a search box and topic cards](images/help-home.png)
+_Help & Guides. Administrators also see the administrator guides._

@@ -879,7 +879,7 @@ function SyncStatus({ updating, stale, onRetry }: { updating: boolean; stale: { 
     return (
       <p className="sync-status stale" role="status" data-testid="sync-status">
         <span className="dot" aria-hidden="true" />
-        <span>Couldn’t refresh. Showing the view saved at {at}.</span>
+        <span>Couldn’t refresh · saved view from {at}</span>
         <button type="button" className="link-button" onClick={onRetry}>Retry</button>
       </p>
     )

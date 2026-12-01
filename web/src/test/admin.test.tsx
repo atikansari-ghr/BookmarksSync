@@ -370,7 +370,7 @@ describe('admin workspace', () => {
     routes['GET /api/v1/admin/users'] = { status: 200, body: { users: [account({ themeDefault: 'warm-glass', styleDefault: null })], page: 0, limit: 25, hasMore: false } }
     const api = mockServer(routes)
     render(<App />)
-    const style = await screen.findByLabelText('Style default for sam')
+    const style = await screen.findByLabelText('Interface style default for sam')
     expect(style).toHaveValue('glass')
     fireEvent.change(style, { target: { value: 'clean' } })
     await waitFor(() => expect(api.find('PATCH', '/api/v1/admin/users/2/settings')).toHaveLength(1))
@@ -384,7 +384,7 @@ describe('admin workspace', () => {
     const api = mockServer(routes)
     render(<App />)
     const user = userEvent.setup()
-    const style = await screen.findByLabelText('Style default for sam')
+    const style = await screen.findByLabelText('Interface style default for sam')
     expect(style).toHaveValue('')
     await user.selectOptions(style, 'glass')
     await waitFor(() => expect(api.find('PATCH', '/api/v1/admin/users/2/settings')).toHaveLength(1))

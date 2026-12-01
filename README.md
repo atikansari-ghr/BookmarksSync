@@ -29,7 +29,9 @@ Implemented:
 - Admin health and account usage views, per-account theme defaults, sanitized activity, editable login appearance, and private PNG/JPEG/WebP logo/background uploads (up to 2 MiB).
 - Compressed full-system backups with admin-managed weekly/monthly schedules, local/NFS/rclone destinations, verified publishing, per-schedule retention, optional per-destination encryption, and backup notifications; manual verify/restore tools remain available. See [docs/backup-restore.md](docs/backup-restore.md).
 - Admin-managed SMTP/Telegram provider settings and backup/security alerts; users can verify their own channels and opt into account-security and sharing alerts. See [docs/notifications.md](docs/notifications.md).
-- User instructions for the bookmark workspace and admin pages: [docs/workspace-guide.md](docs/workspace-guide.md).
+- **Help & Guides** (`/help`): searchable User and Administrator guides bundled into the binary, so they work without internet access. Administrator guides, their images and search results are served only to administrators. Every screen has **Learn more**, some have a **Show me how** walkthrough that only points at controls, and settings carry short ⓘ explanations. The source is [docs/guides](docs/guides/README.md), which is also readable on GitHub. Real screenshots of every state, style and color scheme are in [docs/screenshots](docs/screenshots/README.md).
+- Profiles are administrator-controlled: everyone sees a profile summary above the Security, Sessions and Appearance tabs. Only administrators can change login names, full names and photos, for themselves and others, and the API refuses those changes to everyone else.
+- The bookmark organizer shows the view you left at once when you return in the same tab, then refreshes it in the background. The view cache lives only in memory, is tied to one account, session and role, and is cleared on sign-out. See [tests/perf](tests/perf/README.md) for the timing scripts.
 - The versioned `/api/v1` JSON API, documented in [api/openapi.yaml](api/openapi.yaml):
   - profile, password and settings;
   - bookmarks, folders, tags, search and per-user Favorites across folder placements;
@@ -156,6 +158,8 @@ CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags "-s -w -X $V
 - `internal/version` — build information
 - `docs/floccus-compatibility.md` — what is implemented and which evidence exists for it
 - `docs/authentication.md` — operator and user guide for sign-in, recovery, tokens and security limits
+- `docs/guides` — the bundled Help & Guides articles (embedded by `docs/guides/embed.go`, served by `internal/help` and `/api/v1/help`)
+- `scripts/privacy_check.py` — CI check that blocks credentials, workstation paths, personal emails, host-specific private addresses and image metadata in tracked files
 
 ## Limitations
 

@@ -1,5 +1,7 @@
 # Workspace and administration guide
 
+> **Historical.** This page described the first workspace release and is kept for reference. The current user and administrator guides are in [docs/guides](guides/README.md) and inside the app under **Help & Guides**. For example, the themes named below are now the Clean, Glass and Hybrid styles with an accent color.
+
 This guide describes the signed-in BookmarksSync pages. Browser sign-in must be enabled with
 `--public-url`; see [Authentication and account security](authentication.md). Accounts are
 created by an administrator. Sign in with your username, then use the workspace navigation.

@@ -21,6 +21,9 @@ BookmarksSync syncs through the unmodified **Floccus** browser extension, using 
 4. Under **Access**, choose **Read and write**, or **Read only (download changes)**.
 5. Choose **Create connection**.
 
+![The Connections page with the new connection form and three existing connections](images/connections.png)
+_Connections: the form at the top, your existing connections below._
+
 The app shows the **Server URL**, your **Username** and a new **App password**.
 
 > **Warning:** The app password is shown only once. Copy it straight into Floccus. Your sign-in password never works for sync.

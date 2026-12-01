@@ -17,6 +17,9 @@ Open **Security & appearance**, or choose your picture in the header.
 
 The card at the top shows your picture or initials, full name, login name, role, verified email and the date you joined.
 
+![A regular user's read-only profile summary above the Security, Sessions and Appearance tabs](images/profile-readonly.png)
+_A regular user's profile is read-only._
+
 > **Note:** Only administrators can change a login name, full name or profile photo. If something in your profile is wrong, ask your administrator. Administrators see **Edit profile**, **Change photo** and **Remove photo** on their own card.
 
 ## The account tabs

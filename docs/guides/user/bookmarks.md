@@ -13,6 +13,9 @@ related: user/tags, user/trash, user/import-export, user/sharing
 
 Open **Bookmarks** to see your folders on the left and the selected folder's contents on the right. Items appear in the same order your browsers sync them.
 
+![The Bookmarks page: folders on the left, tag filters and bookmark rows on the right](images/bookmarks-refreshed.png)
+_Bookmarks with the folder tree, tag filters and rows in sync order._
+
 ## Add and edit
 
 - **New bookmark** adds a bookmark to the selected folder.

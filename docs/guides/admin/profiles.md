@@ -20,6 +20,9 @@ Open **Security & appearance**. Your profile card has three administrator button
 - **Change photo**: upload and crop a picture.
 - **Remove photo**: go back to initials.
 
+![An administrator's profile summary with Edit profile, Change photo and Remove photo](images/profile-admin.png)
+_The administrator controls on your own profile card._
+
 ## Another account
 
 Open **Administration → Users**, choose **Manage**, then **Edit profile**, **Change photo** (or **Add photo**) or **Remove photo**.

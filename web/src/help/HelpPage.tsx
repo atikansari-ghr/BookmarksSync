@@ -78,8 +78,8 @@ function HelpContent() {
     api.article(article).then((d) => {
       if (!live) return
       setDoc(d)
-      document.getElementById('ws-content')?.focus({ preventScroll: true })
       window.scrollTo?.(0, 0)
+      requestAnimationFrame(() => document.getElementById('guide-title')?.focus({ preventScroll: true }))
     }).catch(() => { if (live) setDocError('This guide is not available to your account, or it no longer exists.') })
     return () => { live = false }
   }, [api, article])
@@ -129,7 +129,7 @@ function HelpContent() {
               <header className="help-article-head">
                 <span className="help-topic-icon"><TopicIcon name={meta.icon} size={28} /></span>
                 <div>
-                  <h2 id="guide-title">{meta.title}</h2>
+                  <h2 id="guide-title" tabIndex={-1}>{meta.title}</h2>
                   <p className="muted">{meta.summary}</p>
                 </div>
               </header>

@@ -15,6 +15,9 @@ Open **Administration → Users**. The table lists every account with its role, 
 
 Passwords and invitation links are never shown in this list.
 
+![The Users table with role, state, usage, last sign-in and actions columns](images/users-desktop.png)
+_Administration → Users on a desktop screen._
+
 ## Find an account
 
 - Use **Search** to find accounts by login name, full name or email.

@@ -13,7 +13,7 @@ type Filters = { q: string; role: '' | 'admin' | 'user'; state: '' | 'active' | 
 type Secret = { password: string; expiresAt: string | null }
 type Created = AdminUser & { temporaryPassword?: string }
 
-const styles: [string, string][] = [['', 'Style: Hybrid (standard)'], ['clean', 'Style: Clean'], ['glass', 'Style: Glass'], ['hybrid', 'Style: Hybrid']]
+const styles: [string, string][] = [['', 'Default'], ['clean', 'Clean'], ['glass', 'Glass'], ['hybrid', 'Hybrid']]
 const legacyStyle: Record<string, string> = { classic: 'clean', 'ocean-glass': 'glass', 'midnight-glass': 'glass', 'warm-glass': 'glass' }
 /** The administrator-set style default; an older theme default reads as its style. */
 const styleDefaultOf = (u: AdminUser) => u.styleDefault ?? legacyStyle[u.themeDefault ?? ''] ?? ''
@@ -142,7 +142,7 @@ function UserRow({ user, you, styleValue, onStyle, onManage }: { user: AdminUser
           {label('State')}
           <span className="cell-stack">
             <span className="row wrap tight"><StateBadge user={user} />{user.passwordChangeRequired && <span className="badge warn">Must change password</span>}</span>
-            {user.passwordChangeRequired && user.temporaryPasswordExpiresAt && <span className="muted small">{expired(user.temporaryPasswordExpiresAt) ? 'Temporary password expired' : `Temporary password expires ${formatTime(user.temporaryPasswordExpiresAt)}`}</span>}
+            {user.passwordChangeRequired && user.temporaryPasswordExpiresAt && <span className="muted small">{expired(user.temporaryPasswordExpiresAt) ? 'Temporary password expired' : `Temporary password expires ${formatShort(user.temporaryPasswordExpiresAt)}`}</span>}
           </span>
         </td>
         <td className="num">
@@ -152,7 +152,7 @@ function UserRow({ user, you, styleValue, onStyle, onManage }: { user: AdminUser
             <span className="muted small nowrap">{formatBytes(user.storageBytes)} · {plural(user.connectionCount, 'connection')}</span>
           </span>
         </td>
-        <td>
+        <td className="signin-cell">
           <span className="cell-stack">
             <span title={user.lastSignInAt ? formatTime(user.lastSignInAt) : undefined}><span className="cell-label inline">Last sign-in: </span>{user.lastSignInAt ? formatShort(user.lastSignInAt) : 'Never'}</span>
             <span className="muted small">Created {formatDate(user.createdAt)}</span>
@@ -160,7 +160,7 @@ function UserRow({ user, you, styleValue, onStyle, onManage }: { user: AdminUser
         </td>
         <td className="actions-cell">
           <div className="admin-user-actions">
-            <select className="small" aria-label={`Style default for ${user.username}`} value={styleValue} onChange={(e) => onStyle(e.target.value)}>{styles.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+            <select className="small" aria-label={`Interface style default for ${user.username}`} title="Interface style default" value={styleValue} onChange={(e) => onStyle(e.target.value)}>{styles.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
             <button type="button" className="btn outline small" aria-label={`Manage ${user.username}`} onClick={onManage}>Manage</button>
           </div>
         </td>
@@ -490,5 +490,5 @@ function ManageUserDialog({ user, self, onChanged, onClose }: { user: AdminUser;
 function expired(iso: string) { return new Date(iso).getTime() < Date.now() }
 function formatDate(iso: string) { const d = new Date(iso); return Number.isNaN(d.getTime()) ? 'unknown' : d.toLocaleDateString() }
 function plural(n: number, word: string) { return `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}` }
-function formatShort(iso: string) { const d = new Date(iso); return Number.isNaN(d.getTime()) ? 'unknown' : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) }
+function formatShort(iso: string) { const d = new Date(iso); return Number.isNaN(d.getTime()) ? 'unknown' : d.toLocaleDateString(undefined, { dateStyle: 'medium' }) }
 function formatBytes(value: number) { if (!value) return '0 B'; const n = Math.floor(Math.log(value) / Math.log(1024)); return `${(value / 1024 ** n).toLocaleString(undefined, { maximumFractionDigits: n ? 1 : 0 })} ${['B', 'KB', 'MB', 'GB', 'TB'][n]}` }

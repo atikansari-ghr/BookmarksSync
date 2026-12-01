@@ -13,6 +13,9 @@ related: admin/activity-health, admin/notifications
 
 Every request passes a network check before it reaches sign-in, sync or the API. Open **Administration → Security & Access**. It has three tabs.
 
+![Security & Access with the Access policy, Country database and Sign-in protection tabs](images/admin-security-tabs.png)
+_Security & Access and its three tabs._
+
 ## Access policy
 
 - **Country rules**: an allow list or block list of country codes. Turning country filtering off skips country rules only. IP block rules still apply.

@@ -89,7 +89,7 @@ def main():
     problems = []
     for path in filter(None, files):
         full = os.path.join(ROOT, path)
-        if not os.path.isfile(full) or path == 'scripts/privacy_check.py':
+        if not os.path.isfile(full) or path in ('scripts/privacy_check.py', 'scripts/privacy-allowlist.txt'):
             continue
         data = open(full, 'rb').read()
         lower = path.lower()

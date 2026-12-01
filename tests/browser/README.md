@@ -31,6 +31,23 @@ npm run factors                # real server + Chromium virtual authenticator: p
 npm test                       # unit tests: profile cleanup + server-sync helpers (no browser needed)
 ```
 
+## Documentation screenshots
+
+`node screenshots.mjs` builds the server, starts it with a fresh data directory, and seeds the
+approved demo identity (Atik Ansari, avatar initials MAA), fictional accounts and synthetic
+bookmarks on reserved example domains. It then captures the verification gallery in
+`docs/screenshots/` (with `manifest.json` naming the build commit and browser version, and a
+generated `README.md`) and the guide images in `docs/guides/*/images/`. Set `BH_GO_EXE` to your
+Go binary, and `BH_PLAYWRIGHT_DIR` if Playwright isn't installed here. Afterwards, run from the
+repository root:
+
+```
+python3 -I scripts/optimize_screenshots.py   # palette-compress, strip metadata (needs Pillow)
+python3 -I scripts/privacy_check.py
+```
+
+Look at every image before committing. Commit code first, so the manifest names a clean build.
+
 Environment overrides use `$env:NAME = "value"` in PowerShell (e.g.
 `$env:BH_EXTENSION_DIR = "D:\path\to\extension"; npm run smoke:chromium`) and
 `NAME=value npm run ...` in POSIX shells.
