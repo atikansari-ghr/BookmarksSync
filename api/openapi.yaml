@@ -1550,7 +1550,7 @@ paths:
   /bookmarks:
     get:
       operationId: listBookmarks
-      description: Returns a page of bookmarks. Supports page (zero-based), limit (default 50, maximum 200), folder, url, q, repeated tag, and favorite filters.
+      description: Returns a page of bookmarks. Supports page (zero-based), limit (default 50, maximum 200), folder, url, q, repeated tag, and favorite filters. Results are ordered by record id unless sort=position is given with a folder.
       security: [{sessionCookie: []}, {personalToken: []}]
       x-token-scope: bookmarks:read
       parameters:
@@ -1604,6 +1604,14 @@ paths:
           required: false
           schema:
             type: boolean
+        - description: "Result order. id (default) orders by record id. position requires folder and keeps that folder's child order, the order browsers sync."
+          in: query
+          name: sort
+          required: false
+          schema:
+            default: id
+            enum: [id, position]
+            type: string
         - description: Select a shared folder scope instead of the private collection.
           in: query
           name: share
@@ -1633,7 +1641,7 @@ paths:
     put: {operationId: favoriteBookmark, description: "Marks a visible bookmark as the caller's favorite. Idempotent; takes no request body. A favorite is the caller's private metadata: recipients of a read-only share may favorite bookmarks they can view, and the bookmark, its other users' favorites, and the share grant are unchanged. Token callers need bookmarks:write.", security: [{sessionCookie: []}, {personalToken: []}], x-token-scope: 'bookmarks:write', parameters: [{description: Select a shared folder scope instead of the private collection., in: query, name: share, required: false, schema: {format: int64, minimum: 1, type: integer}}, {name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}], responses: {"204": {description: No content.}, default: {$ref: '#/components/responses/Error'}}, summary: Favorite Bookmark}
     delete: {operationId: unfavoriteBookmark, description: "Removes a visible bookmark from the caller's favorites. Idempotent; takes no request body. Works for recipients of a read-only share and never changes the bookmark, other users' favorites, or the share grant. Token callers need bookmarks:write.", security: [{sessionCookie: []}, {personalToken: []}], x-token-scope: 'bookmarks:write', parameters: [{description: Select a shared folder scope instead of the private collection., in: query, name: share, required: false, schema: {format: int64, minimum: 1, type: integer}}, {name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}], responses: {"204": {description: No content.}, default: {$ref: '#/components/responses/Error'}}, summary: Unfavorite Bookmark}
   /folders:
-    get: {operationId: listFolders, security: [{sessionCookie: []}, {personalToken: []}], x-token-scope: 'bookmarks:read', parameters: [{in: query, name: parent, required: false, schema: {default: -1, format: int64, type: integer}}, {in: query, name: depth, required: false, schema: {default: 2, maximum: 1000, minimum: 1, type: integer}}, {description: Select a shared folder scope instead of the private collection., in: query, name: share, required: false, schema: {format: int64, minimum: 1, type: integer}}], responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/FolderTree'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: List Folders}
+    get: {operationId: listFolders, security: [{sessionCookie: []}, {personalToken: []}], x-token-scope: 'bookmarks:read', parameters: [{in: query, name: parent, required: false, schema: {default: -1, format: int64, type: integer}}, {in: query, name: depth, required: false, schema: {default: 2, maximum: 1000, minimum: 1, type: integer}}, {description: 'When true (requires depth=1), returns the direct children of parent with bookmarks included, folders and bookmarks mixed in sync order. Otherwise only folders are returned.', in: query, name: bookmarks, required: false, schema: {default: false, type: boolean}}, {description: Select a shared folder scope instead of the private collection., in: query, name: share, required: false, schema: {format: int64, minimum: 1, type: integer}}], responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/FolderTree'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: List Folders}
     post: {operationId: createFolder, security: [{sessionCookie: []}, {personalToken: []}], x-token-scope: 'bookmarks:write', requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/FolderCreateRequest'}}}, required: true}, responses: {"201": {content: {application/json: {schema: {$ref: '#/components/schemas/Folder'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, parameters: [{description: Select a shared folder scope instead of the private collection., in: query, name: share, required: false, schema: {format: int64, minimum: 1, type: integer}}], summary: Create Folder}
   /folders/{id}:
     get: {operationId: getFolder, security: [{sessionCookie: []}, {personalToken: []}], x-token-scope: 'bookmarks:read', parameters: [{description: Select a shared folder scope instead of the private collection., in: query, name: share, required: false, schema: {format: int64, minimum: 1, type: integer}}, {name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}], responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/Folder'}}}, description: Successful response.}, default: {$ref: '#/components/responses/Error'}}, summary: Get Folder}

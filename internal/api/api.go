@@ -91,6 +91,7 @@ type Bookmarks interface {
 	RemovePlacement(context.Context, bookmarks.Scope, int64, int64) error
 	SetFavorite(context.Context, bookmarks.Scope, int64, bool) error
 	FolderTree(context.Context, bookmarks.Scope, int64, int) ([]bookmarks.Node, error)
+	Children(context.Context, bookmarks.Scope, int64, int) ([]bookmarks.Node, error)
 	GetFolder(context.Context, bookmarks.Scope, int64) (bookmarks.Folder, error)
 	CreateFolder(context.Context, bookmarks.Scope, int64, string) (bookmarks.Folder, error)
 	UpdateFolder(context.Context, bookmarks.Scope, int64, *int64, *string) (bookmarks.Folder, error)
@@ -679,7 +680,20 @@ func (a *API) serveBookmarks(w http.ResponseWriter, r *http.Request) bool {
 				}
 				fav = &v
 			}
-			items, err := a.bm.ListBookmarks(r.Context(), sc, bookmarks.ListQuery{Page: int(page), Limit: int(effective + 1), Offset: &offset, FolderID: folderID, URL: q.Get("url"), Search: strings.Fields(q.Get("q")), Tags: q["tag"], Favorite: fav})
+			byPosition := false
+			switch q.Get("sort") {
+			case "", "id":
+			case "position":
+				byPosition = true
+			default:
+				server.WriteError(w, 400, "invalid_request", "sort must be id or position")
+				return true
+			}
+			if byPosition && folderID == 0 {
+				server.WriteError(w, 400, "invalid_request", "sort=position requires a folder")
+				return true
+			}
+			items, err := a.bm.ListBookmarks(r.Context(), sc, bookmarks.ListQuery{Page: int(page), Limit: int(effective + 1), Offset: &offset, FolderID: folderID, URL: q.Get("url"), Search: strings.Fields(q.Get("q")), Tags: q["tag"], Favorite: fav, ByPosition: byPosition})
 			if err != nil {
 				writeDomainError(w, err)
 				return true

@@ -194,6 +194,17 @@ func sortKids(ks []tnode) {
 // loadTree loads every live folder and placement below rootReal (0 = the owner's
 // whole collection) in two queries.
 func (s *Service) loadTree(ctx context.Context, q queryer, owner, rootReal int64) (*tree, error) {
+	return s.loadTreeOf(ctx, q, owner, rootReal, true)
+}
+
+// loadFolderTree loads only the live folders below rootReal in one query. Folder-only
+// views (the web organizer's tree) never read placements, which dominate the cost of
+// large collections.
+func (s *Service) loadFolderTree(ctx context.Context, q queryer, owner, rootReal int64) (*tree, error) {
+	return s.loadTreeOf(ctx, q, owner, rootReal, false)
+}
+
+func (s *Service) loadTreeOf(ctx context.Context, q queryer, owner, rootReal int64, withBookmarks bool) (*tree, error) {
 	t := &tree{folders: map[int64]*frow{}, kids: map[int64][]tnode{}}
 	var frows *sql.Rows
 	var err error
@@ -227,6 +238,12 @@ func (s *Service) loadTree(ctx context.Context, q queryer, owner, rootReal int64
 		return nil, err
 	}
 	frows.Close()
+	if !withBookmarks {
+		for k := range t.kids {
+			sortKids(t.kids[k])
+		}
+		return t, nil
+	}
 
 	var prows *sql.Rows
 	const pcols = `p.folder_id, p.position, b.id, b.title, b.url`
@@ -306,6 +323,16 @@ func (s *Service) Children(ctx context.Context, sc Scope, id int64, layers int) 
 		if err != nil {
 			return err
 		}
+		if layers == 1 {
+			// One level needs only the folder's own children, not its whole subtree.
+			kids, err := s.loadChildren(ctx, q, sc.OwnerID, realRoot(f))
+			if err != nil {
+				return err
+			}
+			t := &tree{kids: map[int64][]tnode{realRoot(f): kids}}
+			out = t.build(sc, realRoot(f), 1, false)
+			return nil
+		}
 		t, err := s.loadTree(ctx, q, sc.OwnerID, realRoot(f))
 		if err != nil {
 			return err
@@ -332,7 +359,7 @@ func (s *Service) FolderTree(ctx context.Context, sc Scope, id int64, layers int
 		if err != nil {
 			return err
 		}
-		t, err := s.loadTree(ctx, q, sc.OwnerID, realRoot(f))
+		t, err := s.loadFolderTree(ctx, q, sc.OwnerID, realRoot(f))
 		if err != nil {
 			return err
 		}

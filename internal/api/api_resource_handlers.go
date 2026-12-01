@@ -34,7 +34,23 @@ func (a *API) serveFolders(w http.ResponseWriter, r *http.Request) bool {
 				server.WriteError(w, 400, "invalid_request", "invalid folder query")
 				return true
 			}
-			nodes, err := a.bm.FolderTree(r.Context(), sc, id, int(depth))
+			// bookmarks=true returns one level of mixed children (folders and bookmarks in
+			// sync order), which clients need to reorder without disturbing that order.
+			var nodes []bookmarks.Node
+			var err error
+			switch r.URL.Query().Get("bookmarks") {
+			case "", "false":
+				nodes, err = a.bm.FolderTree(r.Context(), sc, id, int(depth))
+			case "true":
+				if depth != 1 {
+					server.WriteError(w, 400, "invalid_request", "bookmarks=true requires depth=1")
+					return true
+				}
+				nodes, err = a.bm.Children(r.Context(), sc, id, 1)
+			default:
+				server.WriteError(w, 400, "invalid_request", "bookmarks must be true or false")
+				return true
+			}
 			if err != nil {
 				writeDomainError(w, err)
 			} else {

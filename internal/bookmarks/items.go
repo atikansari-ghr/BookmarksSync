@@ -52,6 +52,9 @@ type ListQuery struct {
 	Search   []string // every term must occur in url, title or a tag (case-insensitive)
 	Tags     []string // every tag must be present exactly
 	Favorite *bool    // when non-nil, only records whose actor favorite state equals *Favorite
+	// ByPosition orders a folder listing (FolderID set) by the folder's child order, the
+	// order browsers sync; otherwise results are ordered by record id.
+	ByPosition bool
 }
 
 var allowedSchemes = map[string]bool{"http": true, "https": true, "ftp": true, "ftps": true, "file": true, "javascript": true}
@@ -263,6 +266,31 @@ func (s *Service) visibleIDs(ctx context.Context, q queryer, sc Scope, folderID 
 			qargs = append(qargs, sc.OwnerID)
 		}
 	}
+	extra, xargs := listFilters(sc, url, search, favorite, tags)
+	where += extra
+	qargs = append(qargs, xargs...)
+	qargs = append(qargs, limit, offset)
+	rows, err := q.QueryContext(ctx, cte+`SELECT b.id FROM bookmarks b`+where+` ORDER BY b.id LIMIT ? OFFSET ?`, qargs...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// listFilters returns the optional conditions on bookmark alias b shared by the list
+// queries, with their arguments in order.
+func listFilters(sc Scope, url string, search []string, favorite *bool, tags []string) (string, []any) {
+	where := ""
+	qargs := []any{}
 	if url != "" {
 		where += ` AND b.url = ?`
 		qargs = append(qargs, url)
@@ -289,8 +317,37 @@ func (s *Service) visibleIDs(ctx context.Context, q queryer, sc Scope, folderID 
 		where += ` AND (b.url LIKE ? ESCAPE '\' OR b.title LIKE ? ESCAPE '\' OR EXISTS (SELECT 1 FROM bookmark_tags t WHERE t.bookmark_id = b.id AND t.tag LIKE ? ESCAPE '\'))`
 		qargs = append(qargs, like, like, like)
 	}
+	return where, qargs
+}
+
+// folderIDs lists the live bookmarks placed in one visible folder, driven by that
+// folder's placements (an index range) instead of scanning the whole collection. With
+// byPosition the folder's sync order is kept; otherwise records are ordered by id like
+// visibleIDs. A live placement in a live in-scope folder makes the record visible, so the
+// result equals visibleIDs with the same folder filter.
+func (s *Service) folderIDs(ctx context.Context, q queryer, sc Scope, folderID int64, byPosition bool, url string, search []string, favorite *bool, limit, offset int, tags []string) ([]int64, error) {
+	cte, cond, args := scopeFilter(sc)
+	cond = strings.ReplaceAll(cond, "f.", "ff.")
+	qargs := []any{}
+	if cte != "" {
+		qargs = append(qargs, args[0])
+		args = args[1:]
+	}
+	qargs = append(qargs, folderID, sc.OwnerID)
+	qargs = append(qargs, args...)
+	where := ` WHERE fp.folder_id = ? AND fp.deleted_at IS NULL AND ff.deleted_at IS NULL
+		AND b.owner_id = ? AND b.deleted_at IS NULL AND ` + cond
+	extra, xargs := listFilters(sc, url, search, favorite, tags)
+	where += extra
+	qargs = append(qargs, xargs...)
+	order := ` ORDER BY b.id`
+	if byPosition {
+		order = ` ORDER BY fp.position, b.id`
+	}
 	qargs = append(qargs, limit, offset)
-	rows, err := q.QueryContext(ctx, cte+`SELECT b.id FROM bookmarks b`+where+` ORDER BY b.id LIMIT ? OFFSET ?`, qargs...)
+	rows, err := q.QueryContext(ctx, cte+`SELECT b.id FROM placements fp
+		JOIN folders ff ON ff.id = fp.folder_id
+		JOIN bookmarks b ON b.id = fp.bookmark_id`+where+order+` LIMIT ? OFFSET ?`, qargs...)
 	if err != nil {
 		return nil, err
 	}
@@ -349,7 +406,13 @@ func (s *Service) ListBookmarks(ctx context.Context, sc Scope, lq ListQuery) ([]
 	}
 	var out []Bookmark
 	err := s.read(ctx, func(q queryer) error {
-		ids, err := s.visibleIDs(ctx, q, sc, lq.FolderID, lq.URL, lq.Search, lq.Favorite, limit, offset, lq.Tags...)
+		var ids []int64
+		var err error
+		if lq.FolderID != 0 {
+			ids, err = s.folderIDs(ctx, q, sc, lq.FolderID, lq.ByPosition, lq.URL, lq.Search, lq.Favorite, limit, offset, lq.Tags)
+		} else {
+			ids, err = s.visibleIDs(ctx, q, sc, 0, lq.URL, lq.Search, lq.Favorite, limit, offset, lq.Tags...)
+		}
 		if err != nil {
 			return err
 		}
