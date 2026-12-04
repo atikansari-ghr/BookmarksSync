@@ -334,6 +334,10 @@ type folderBody struct {
 	Title  *string       `json:"title"`
 }
 
+// untitledRootFolderMessage explains a refused untitled top-level folder to the person
+// reading the Floccus error.
+const untitledRootFolderMessage = "untitled folders cannot be created at the top level; to sync the whole collection, leave the Floccus server folder setting empty instead of \"/\""
+
 func (a *Adapter) createFolder(c *call) {
 	var body folderBody
 	if !c.decode(&body) {
@@ -346,6 +350,14 @@ func (a *Adapter) createFolder(c *call) {
 	parent := int64(-1)
 	if body.Parent != nil {
 		parent = int64(*body.Parent)
+	}
+	if parent == -1 && strings.TrimSpace(*body.Title) == "" {
+		// Floccus resolves its "server folder" setting by splitting it on "/" and creating
+		// any segment it cannot find. A value of "/" yields one empty segment, so every
+		// client set up that way silently creates its own untitled top-level folder and
+		// syncs a separate tree there. Refuse it so the client reports an error instead.
+		a.badRequest(c.w, untitledRootFolderMessage)
+		return
 	}
 	f, err := a.svc.CreateFolder(c.r.Context(), c.sc, parent, *body.Title)
 	if err != nil {

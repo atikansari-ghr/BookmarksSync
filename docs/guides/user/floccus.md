@@ -43,6 +43,18 @@ Then, in Floccus:
 3. Choose the browser folder to sync, and save.
 4. Run the first sync.
 
+> **Important:** Leave the Floccus **Server folder** setting **empty** to sync your whole collection. Don't enter `/`. Floccus treats `/` as a folder with no name and would sync into a separate, empty folder. BookmarksSync now refuses that and Floccus shows an error instead.
+
+### Adding a second browser
+
+When the server already holds your bookmarks, the second browser's first sync should copy the server's tree down rather than merge two different copies:
+
+1. Export the browser's bookmarks to a file as a backup.
+2. In Floccus, open the profile and use the manual **Overwrite browser with server** (download) action once.
+3. After that, normal syncing keeps both browsers in step, including deletions from either side.
+
+If Floccus stops with a **failsafe** error (E043 or E049), it found that one run would add or remove a very large share of your bookmarks. Don't switch the failsafe off until you know why. It usually means one side still holds an old or duplicated copy, and the download action above is the fix.
+
 Use one connection per browser profile. That way you can revoke one browser without touching the others.
 
 ## Manage connections
