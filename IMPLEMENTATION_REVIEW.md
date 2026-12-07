@@ -70,7 +70,7 @@ The site-icon cache is a separate SQLite file (`<data-dir>/cache/site-icons.db`)
 ### LOGIN: remembered account picker (§6)
 
 - **Files:** `web/src/remembered.ts` and `LoginPage.tsx`, `internal/auth` passkey begin/finish, `GET /api/v1/auth/remembered-account`.
-- **Behaviour:** an unchecked *Remember this account on this browser* box. After a successful full sign-in with the box ticked, the browser stores only the display name, an initials or small local thumbnail, and an opaque hint (the WebAuthn user handle) under `bookmarksync.rememberedAccounts.v1`, capped at 10 with least-recently-used eviction. Choosing an account starts real WebAuthn; the server stores the hint in the flow and rejects a credential for any other account. Password fallback, *Use another account* and *Forget this account* are offered. Storage failure falls back to the ordinary sign-in. No public endpoint lists accounts or photos.
+- **Behaviour:** an unchecked *Remember this account on this browser* box. After a successful full sign-in with the box ticked, the browser stores only the display name, an initials or small local thumbnail, and an opaque hint (the WebAuthn user handle) under `bookmarksync.rememberedAccounts.v1`, capped at 10 with least-recently-used eviction. Choosing an account starts real WebAuthn; the server stores the hint in the flow and rejects a credential for any other account. Password fallback, the *Password* tab for another account, and *Forget this account* are offered. Storage failure falls back to the ordinary sign-in. No public endpoint lists accounts or photos.
 - **Limits:** tested with a software authenticator and in component tests. No physical device was used.
 
 ### GEO: geographic controls and MaxMind (§7)

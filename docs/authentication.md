@@ -183,7 +183,9 @@ every sign-in method (password, password plus TOTP, passkey, OpenID Connect).
   signature, user verification, counter, active account). The begin response is identical for
   any hint, so a guessed hint reveals nothing. Accounts without a passkey open the password form
   with the login name filled in.
-- **Use your password instead**, **Use another account** and **Forget** (×) are always available.
+- Remembered accounts show on the **Passkey** tab of the sign-in card, which opens first when the
+  browser remembers anyone. **Use your password instead** (after a failed passkey), the **Password**
+  tab (another account) and **Forget** (×) are always available.
   Forget removes the entry from this browser only; the account and its passkeys stay.
 - Signing out keeps the remembered entries. Each later sign-in refreshes the stored names, so a
   rename shows up. A suspended or deleted account just fails to sign in; forget it from the list.
