@@ -6,9 +6,10 @@ import { afterSignIn } from '../remembered'
 
 /**
  * Completes a pending password or provider sign-in with a TOTP code or a recovery
- * code. The flow handle stays in memory only.
+ * code. The flow handle stays in memory only. `compact` leaves the heading to the
+ * surrounding sign-in card.
  */
-export function SecondFactorForm({ flowId, onBack }: { flowId: string; onBack?: () => void }) {
+export function SecondFactorForm({ flowId, onBack, compact = false }: { flowId: string; onBack?: () => void; compact?: boolean }) {
   const { client, navigate, setSession } = useApp()
   const [recovery, setRecovery] = useState(false)
   const [value, setValue] = useState('')
@@ -44,8 +45,8 @@ export function SecondFactorForm({ flowId, onBack }: { flowId: string; onBack?: 
 
   return (
     <form className="stack" onSubmit={submit} noValidate>
-      <h1>Two-step verification</h1>
-      <p className="muted">
+      {compact ? null : <h1>Two-step verification</h1>}
+      <p className={compact ? 'muted center' : 'muted'}>
         {recovery ? 'Enter one of your saved recovery codes. Each code works once.' : 'Enter the 6-digit code from your authenticator app.'}
       </p>
       {error && <p className="error" role="alert">{error}</p>}

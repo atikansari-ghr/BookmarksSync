@@ -164,7 +164,11 @@ describe('login page', () => {
     })
     render(<App />)
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Sign in with a passkey' }))
+    // Password is the first tab on a fresh browser; the Passkey tab slides in the passkey pane.
+    expect(await screen.findByRole('tab', { name: 'Password' })).toHaveAttribute('aria-selected', 'true')
+    await user.click(screen.getByRole('tab', { name: 'Passkey' }))
+    expect(screen.queryByLabelText('Username')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Continue with passkey' }))
     await waitFor(() => expect(window.location.pathname).toBe('/dashboard'))
     const opts = (get.mock.calls[0] as unknown as [{ publicKey: { challenge: ArrayBuffer } }])[0]
     expect(new Uint8Array(opts.publicKey.challenge)).toEqual(new Uint8Array([1, 2, 3]))
@@ -174,12 +178,37 @@ describe('login page', () => {
     expect(finish.credential.response.userHandle).toBe('Bg')
   })
 
+  it('shows a Signing in card while the passkey is pending, and cancels from its back button', async () => {
+    const get = vi.fn((opts: { signal?: AbortSignal }) => new Promise((_, reject) => {
+      opts.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+    }))
+    vi.stubGlobal('PublicKeyCredential', function PublicKeyCredential() {})
+    Object.defineProperty(navigator, 'credentials', { value: { get, create: vi.fn() }, configurable: true })
+    mockServer({
+      ...base(),
+      'POST /api/v1/auth/passkey/login/begin': { status: 200, body: { flowId: 'pk-flow', options: { publicKey: { challenge: 'AQID', rpId: 'bookmarks.test' } } } },
+    })
+    render(<App />)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('tab', { name: 'Passkey' }))
+    await user.click(screen.getByRole('button', { name: 'Continue with passkey' }))
+    expect(await screen.findByRole('heading', { name: 'Signing in' })).toBeInTheDocument()
+    expect(screen.getByText('Waiting for your passkey…')).toBeInTheDocument()
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(1))
+    await user.click(screen.getByRole('button', { name: 'Cancel passkey sign-in' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Passkey sign-in was cancelled.')
+    expect(screen.getByRole('heading', { name: 'Personal Bookmarks Server' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Passkey' })).toHaveAttribute('aria-selected', 'true')
+  })
+
   it('hides passkey sign-in when the browser has no WebAuthn', async () => {
     vi.stubGlobal('PublicKeyCredential', undefined)
     mockServer(base())
     render(<App />)
     await screen.findByRole('heading', { name: 'Personal Bookmarks Server' })
-    expect(screen.queryByRole('button', { name: 'Sign in with a passkey' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: 'Passkey' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /passkey/i })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Username')).toBeInTheDocument()
   })
 
   it('goes straight to My Bookmarks when already signed in', async () => {

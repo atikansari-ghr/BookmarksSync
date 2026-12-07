@@ -176,9 +176,10 @@ describe('remembered account picker', () => {
     expect((stored() as { username: string }[]).map((a) => a.username)).toEqual(['alice'])
     // No server call forgets anything: the account and passkeys stay.
     expect(srv.calls.filter((c) => c.method !== 'GET')).toHaveLength(0)
-    await user.click(screen.getByRole('button', { name: 'Use another account' }))
+    // Another account: the Password tab; the Passkey tab goes back to the remembered list.
+    await user.click(screen.getByRole('tab', { name: 'Password' }))
     expect(screen.getByLabelText('Username')).toHaveValue('')
-    await user.click(screen.getByRole('button', { name: 'Back to remembered accounts' }))
+    await user.click(screen.getByRole('tab', { name: 'Passkey' }))
     await user.click(screen.getByRole('button', { name: 'Forget alice on this browser' }))
     expect(await screen.findByLabelText('Username')).toBeInTheDocument()
     expect(memoryStorage.has(`local:${REMEMBERED_KEY}`)).toBe(false)
