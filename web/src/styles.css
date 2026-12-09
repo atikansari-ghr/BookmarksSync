@@ -824,6 +824,23 @@ a.bm-title { color: var(--ink); text-underline-offset: 3px; }
 .admin-avatar img, .profile-avatar img, .header-avatar img, .remembered-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 50%; }
 .header-avatar-link { display: inline-flex; border-radius: 50%; flex: none; text-decoration: none; }
 .header-avatar-link:focus-visible { outline: 3px solid var(--accent-text); outline-offset: 2px; }
+.header-avatar-link { padding: 0; border: 0; background: none; cursor: pointer; font: inherit; color: inherit; }
+/* ---- account menu under the header picture ---- */
+/* Lift the header above later page content while the menu is open, so the panel is not painted under it. */
+.ws-head:has(.profile-menu-panel) { position: relative; z-index: 25; }
+/* Appearance from the menu scrolls the account tabs into view; keep them clear of the sticky phone bar. */
+[data-tour="account-tabs"] { scroll-margin-top: 110px; }
+:root { --profile-menu-bg: rgba(255, 255, 255, 0.97); }
+:root[data-scheme="dark"] { --profile-menu-bg: rgba(24, 36, 53, 0.97); }
+:root[data-style="clean"], :root[data-style="hybrid"] .shell[data-workspace="admin"] { --profile-menu-bg: var(--glass-strong); }
+.profile-menu { position: relative; flex: none; display: inline-flex; }
+.profile-menu-panel { position: absolute; right: 0; top: calc(100% + 10px); z-index: 40; min-width: 220px; max-width: calc(100vw - 24px); padding: 8px; display: flex; flex-direction: column; gap: 2px; border-radius: 16px; border: 1px solid var(--line); background: var(--profile-menu-bg, var(--glass-strong)); color: var(--ink); box-shadow: var(--shadow); backdrop-filter: blur(18px) saturate(1.2); -webkit-backdrop-filter: blur(18px) saturate(1.2); animation: profile-menu-in .14s ease-out; transform-origin: top right; }
+.profile-menu-item { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 8px 14px; border: 0; border-radius: 10px; background: none; color: var(--ink); font: inherit; font-size: 1rem; font-weight: 500; text-align: left; text-decoration: none; cursor: pointer; }
+.profile-menu-item:hover, .profile-menu-item:focus-visible { background: color-mix(in srgb, var(--teal-bright) 14%, transparent); color: var(--ink); text-decoration: none; }
+.profile-menu-item:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+.profile-menu-sep { height: 1px; margin: 4px 6px; background: var(--line); }
+@keyframes profile-menu-in { from { opacity: 0; transform: translateY(-4px) scale(.98); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .profile-menu-panel { animation: none; } }
 .header-avatar { width: 44px; height: 44px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; font-weight: 700; font-size: .9rem; background: color-mix(in srgb, var(--teal) 18%, transparent); color: var(--teal-strong); border: 2px solid var(--surface, #fff); box-shadow: 0 2px 8px rgba(11, 31, 51, 0.14); }
 .remembered-avatar.has-photo { overflow: hidden; padding: 0; }
 .admin-avatar.large { width: 72px; height: 72px; font-size: 1.3rem; }
