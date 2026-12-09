@@ -61,6 +61,14 @@ See the official [GitHub image attestation guide](https://github.com/actions/att
 
 ## Docker Compose
 
+The quickest way is the one-line installer, which performs the steps below for you (Docker, `.env`, local build, first administrator, start) and adds update with automatic rollback:
+
+```sh
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/atikansari-ghr/BookmarksSync/main/bookmarksync.sh)"
+```
+
+See the [README](../README.md#install) for its options. The manual steps follow.
+
 Use [Docker operations](docker-operations.md) for opt-in GeoLite scheduling, protected credential setup and lifecycle helper commands. Set `BOOKMARKSYNC_IMAGE` to a verified `ghcr.io/atikansari-ghr/bookmarksync@sha256:<digest>` when deploying a published image; use `docker compose pull` followed by `docker compose up -d --no-build` after making an independent backup. Leave it unset for local builds.
 
 Before starting, create a private `.env` file beside `compose.yaml`. Compose loads it automatically, and the repository ignores it. Configure either an exact management client CIDR or provide a valid GeoLite database; without one, every HTTP route stays blocked. For example, replace the documentation-only addresses below with your actual client and proxy addresses:

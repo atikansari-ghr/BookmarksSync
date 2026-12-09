@@ -47,13 +47,19 @@ func (s *Service) Observe(next http.Handler) http.Handler {
 		info := &requestInfo{}
 		rec := &statusRecorder{ResponseWriter: w}
 		start := s.now()
+		ctx, note := network.WithConnNote(r.Context())
 		defer func() {
-			if !s.Settings().TrafficEnabled {
-				return
-			}
 			status := rec.status
 			if status == 0 {
 				status = http.StatusOK
+			}
+			connDecision := info.decision
+			if connDecision == "" {
+				connDecision = DecisionDeniedNetwork
+			}
+			s.recordConnection(r, note, connDecision, status, start)
+			if !s.Settings().TrafficEnabled {
+				return
 			}
 			decision := info.decision
 			ip := info.ip
@@ -63,7 +69,7 @@ func (s *Service) Observe(next http.Handler) http.Handler {
 			}
 			s.countRequest(start, Category(r.URL.Path), status, s.country(ip), decision)
 		}()
-		next.ServeHTTP(rec, r.WithContext(context.WithValue(r.Context(), infoKey{}, info)))
+		next.ServeHTTP(rec, r.WithContext(context.WithValue(ctx, infoKey{}, info)))
 	})
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { ApiError, type SessionState } from '../api'
 import type { WorkspaceKind } from '../appearance'
 import { useApp } from '../context'
@@ -167,7 +167,7 @@ export function Workspace({ current, title, subtitle, actions, children }: {
             <h1>{denied ? 'Administrators only' : title}</h1>
             <p className="muted">{denied ? 'Your account does not have administration access.' : subtitle}</p>
           </div>
-          {!denied && <div className="ws-head-actions"><PageHelp current={current} isAdmin={session.user.isAdmin} />{actions}<AlertBell /><HeaderAvatar go={go} /></div>}
+          {!denied && <div className="ws-head-actions"><PageHelp current={current} isAdmin={session.user.isAdmin} />{actions}<AlertBell /><HeaderAvatar onSignOut={() => void signOut()} /></div>}
         </header>
         <main id="ws-content" className="ws-main" tabIndex={-1}>
           {denied ? (
@@ -267,11 +267,27 @@ export function TabPanel({ value, children }: { value: string; children: ReactNo
   return <div role="tabpanel" id={`tabpanel-${value}`} aria-labelledby={`tab-${value}`} className="tab-panel">{children}</div>
 }
 
-/** The signed-in account's round picture (or initials), linking to the profile. */
-function HeaderAvatar({ go }: { go: (to: string) => (e: React.MouseEvent) => void }) {
-  const { client, session } = useApp()
+/** Account pages listen for this to switch tabs when the menu targets the page already open. */
+export const ACCOUNT_TAB = 'bookmarkssync:account-tab'
+
+type ProfileMenuItem = { key: string; label: string; to?: string; action?: () => void }
+
+/**
+ * The signed-in account's round picture (or initials). It opens a small menu
+ * with My profile, Appearance, Help and Sign out. The menu follows the menu
+ * button pattern: arrow keys, Home and End move between items, Escape closes it
+ * and returns focus to the picture, and a click outside or Tab closes it.
+ */
+function HeaderAvatar({ onSignOut }: { onSignOut: () => void }) {
+  const { client, navigate, session } = useApp()
   const [photoUrl, setPhotoUrl] = useState<string | null>(null)
   const [fullName, setFullName] = useState('')
+  const [open, setOpen] = useState(false)
+  const wrap = useRef<HTMLDivElement>(null)
+  const button = useRef<HTMLButtonElement>(null)
+  const list = useRef<HTMLDivElement>(null)
+  const focusFirst = useRef<'first' | 'last' | null>(null)
+  const menuId = useId()
   useEffect(() => {
     let live = true
     const load = () => {
@@ -283,10 +299,101 @@ function HeaderAvatar({ go }: { go: (to: string) => (e: React.MouseEvent) => voi
     window.addEventListener(PROFILE_CHANGED, load)
     return () => { live = false; window.removeEventListener(PROFILE_CHANGED, load) }
   }, [client])
+
+  const items = (): HTMLElement[] => Array.from(list.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])
+
+  useEffect(() => {
+    if (!open) return
+    const want = focusFirst.current
+    focusFirst.current = null
+    if (want) {
+      const all = items()
+      ;(want === 'last' ? all[all.length - 1] : all[0])?.focus()
+    }
+    const onDown = (e: MouseEvent) => { if (wrap.current && !wrap.current.contains(e.target as Node)) setOpen(false) }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); button.current?.focus() } }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+
   if (!session) return null
+
+  const menu: ProfileMenuItem[] = [
+    { key: 'profile', label: 'My profile', to: '/account' },
+    { key: 'appearance', label: 'Appearance', to: '/account?tab=appearance' },
+    { key: 'help', label: 'Help', to: '/help' },
+    { key: 'signout', label: 'Sign out', action: onSignOut },
+  ]
+
+  function choose(item: ProfileMenuItem, e: React.MouseEvent) {
+    if (item.to && (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0)) return
+    e.preventDefault()
+    setOpen(false)
+    if (item.action) { item.action(); return }
+    if (!item.to) return
+    const onAccount = window.location.pathname === '/account' || window.location.pathname === '/auth/security'
+    navigate(item.to)
+    if (onAccount && item.to.startsWith('/account')) {
+      const tab = new URL(item.to, window.location.origin).searchParams.get('tab') ?? 'security'
+      window.dispatchEvent(new CustomEvent(ACCOUNT_TAB, { detail: tab }))
+    }
+  }
+
+  function onButtonKey(e: React.KeyboardEvent) {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      focusFirst.current = e.key === 'ArrowUp' ? 'last' : 'first'
+      setOpen(true)
+    }
+  }
+
+  function onMenuKey(e: React.KeyboardEvent) {
+    const all = items()
+    const at = all.indexOf(document.activeElement as HTMLElement)
+    let next = -1
+    if (e.key === 'ArrowDown') next = (at + 1) % all.length
+    else if (e.key === 'ArrowUp') next = (at - 1 + all.length) % all.length
+    else if (e.key === 'Home') next = 0
+    else if (e.key === 'End') next = all.length - 1
+    else if (e.key === 'Tab') { setOpen(false); return }
+    if (next >= 0) { e.preventDefault(); all[next]?.focus() }
+  }
+
+  const name = fullName || session.user.username
   return (
-    <a href="/auth/security" onClick={go('/auth/security')} className="header-avatar-link" aria-label="Your profile" title="Your profile">
-      <Avatar className="header-avatar" user={{ username: session.user.username, fullName, photoUrl }} />
-    </a>
+    <div className="profile-menu" ref={wrap}>
+      <button
+        ref={button}
+        type="button"
+        className="header-avatar-link"
+        aria-label={`Account menu for ${name}`}
+        title={name}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        onClick={(e) => { if (e.detail === 0) focusFirst.current = 'first'; setOpen((v) => !v) }}
+        onKeyDown={onButtonKey}
+      >
+        <Avatar className="header-avatar" user={{ username: session.user.username, fullName, photoUrl }} />
+      </button>
+      {open && (
+        <div id={menuId} ref={list} className="profile-menu-panel" role="menu" aria-label="Account" onKeyDown={onMenuKey}>
+          {menu.map((item) => (
+            <Fragment key={item.key}>
+              {item.key === 'signout' && <div className="profile-menu-sep" role="separator" />}
+              {item.to ? (
+                <a role="menuitem" tabIndex={-1} className="profile-menu-item" href={item.to} onClick={(e) => choose(item, e)}>{item.label}</a>
+              ) : (
+                <button role="menuitem" tabIndex={-1} type="button" className="profile-menu-item" onClick={(e) => choose(item, e)}>{item.label}</button>
+              )}
+            </Fragment>
+          ))}
+        </div>
+      )}
+    </div>
   )
 }

@@ -39,6 +39,28 @@ func (a *API) serveSecurity(w http.ResponseWriter, r *http.Request) bool {
 			return true
 		}
 		writeJSON(w, http.StatusOK, securitySettingsJSON(st))
+	case p == securityPrefix+"connections" && r.Method == http.MethodGet:
+		decision := r.URL.Query().Get("decision")
+		if decision != "" && decision != "all" && decision != "allowed" && decision != "denied" {
+			server.WriteError(w, http.StatusBadRequest, "invalid_request", "decision must be all, allowed or denied")
+			return true
+		}
+		if decision == "all" {
+			decision = ""
+		}
+		limit, err := queryInt(r, "limit", 200)
+		if err != nil || limit < 1 || limit > 500 {
+			server.WriteError(w, http.StatusBadRequest, "invalid_request", "limit must be 1-500")
+			return true
+		}
+		report := a.security.Connections(decision, int(limit))
+		if ip := security.ClientIP(r); ip.IsValid() {
+			report.YourAddress = ip.String()
+		}
+		writeJSON(w, http.StatusOK, report)
+	case p == securityPrefix+"connections" && r.Method == http.MethodDelete:
+		a.security.ClearConnections()
+		empty(w)
 	case p == securityPrefix+"blocks" && r.Method == http.MethodGet:
 		limit, err := queryInt(r, "limit", 100)
 		if err != nil || limit < 1 || limit > 500 {

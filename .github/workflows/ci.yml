@@ -217,6 +217,8 @@ jobs:
         run: docker compose --profile geoip config --quiet
       - name: Isolated Docker image and runtime regression
         run: sudo --preserve-env=PATH bash scripts/docker/test-runtime.sh
+      - name: One-line installer lifecycle (install, update, rollback)
+        run: sudo --preserve-env=PATH bash scripts/docker/test-installer.sh
 
   build:
     needs: [test, race, govulncheck, browser-harness, npm-audit, web, ui-smoke, docker]

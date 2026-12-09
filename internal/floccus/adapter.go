@@ -17,6 +17,7 @@ import (
 
 	"github.com/atikansari-ghr/BookmarksSync/internal/bookmarks"
 	"github.com/atikansari-ghr/BookmarksSync/internal/identity"
+	"github.com/atikansari-ghr/BookmarksSync/internal/network"
 	"github.com/atikansari-ghr/BookmarksSync/internal/server"
 )
 
@@ -110,6 +111,7 @@ func (a *Adapter) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	credID = p.CredentialID
+	network.NoteUser(r.Context(), user)
 	sc, err := a.svc.ResolveScope(r.Context(), p)
 	if err != nil {
 		if errors.Is(err, identity.ErrUnauthorized) {

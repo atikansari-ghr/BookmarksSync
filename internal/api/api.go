@@ -22,6 +22,7 @@ import (
 	"github.com/atikansari-ghr/BookmarksSync/internal/health"
 	"github.com/atikansari-ghr/BookmarksSync/internal/identity"
 	"github.com/atikansari-ghr/BookmarksSync/internal/linkcheck"
+	"github.com/atikansari-ghr/BookmarksSync/internal/network"
 	"github.com/atikansari-ghr/BookmarksSync/internal/notifications"
 	"github.com/atikansari-ghr/BookmarksSync/internal/security"
 	"github.com/atikansari-ghr/BookmarksSync/internal/server"
@@ -434,6 +435,8 @@ var routePolicies = []RouteInfo{
 	{Method: "DELETE", Path: "/api/v1/admin/security/blocks/{id}", Admin: true, Recent: true},
 	{Method: "GET", Path: "/api/v1/admin/security/audit", Admin: true},
 	{Method: "GET", Path: "/api/v1/admin/security/traffic", Admin: true},
+	{Method: "GET", Path: "/api/v1/admin/security/connections", Admin: true},
+	{Method: "DELETE", Path: "/api/v1/admin/security/connections", Admin: true, Recent: true},
 	{Method: "GET", Path: "/api/v1/admin/security/audit/export", Admin: true, Recent: true},
 	{Method: "GET", Path: "/api/v1/admin/security/traffic/export", Admin: true, Recent: true},
 	{Method: "GET", Path: "/api/v1/admin/alerts", Admin: true},
@@ -553,6 +556,7 @@ func (a *API) authorize(rt RouteInfo, next http.Handler) http.Handler {
 			server.WriteError(w, http.StatusForbidden, "insufficient_scope", "token lacks the required scope")
 			return
 		}
+		network.NoteUser(r.Context(), tok.User.Username)
 		p := principal{user: tok.User, token: &tok}
 		next.ServeHTTP(w, a.withPrincipal(r, p))
 	})

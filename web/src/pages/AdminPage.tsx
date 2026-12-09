@@ -14,6 +14,7 @@ import { useApp } from '../context'
 import type { NavKey } from '../shell/nav'
 import { AdminSecurityProtection } from '../components/AdminSecurityProtection'
 import { AdminActivityTraffic } from '../components/AdminActivityTraffic'
+import { AdminConnections } from '../components/AdminConnections'
 
 type AdminUser = { id: number; username: string; active: boolean; isAdmin: boolean; bookmarkCount: number; folderCount: number; storageBytes: number; connectionCount: number; themeDefault?: string | null; styleDefault?: string | null }
 type BackupSummary = { schedule?: { weeklyEnabled: boolean; monthlyEnabled: boolean }; destinations?: { enabled: boolean }[]; runs?: { state: string; startedAt: string }[] }
@@ -68,10 +69,10 @@ function Admin({ section }: { section: AdminSection }) {
 
 function SecurityAccess() {
   const names = useAccountNames()
-  const [tab, setTab] = useHashTab(['policy', 'geodb', 'protection'] as const)
+  const [tab, setTab] = useHashTab(['policy', 'connections', 'geodb', 'protection'] as const)
   return <>
-    <div data-tour="security-tabs"><Tabs label="Security and access" value={tab} onChange={setTab} tabs={[{ value: 'policy', label: 'Access policy' }, { value: 'geodb', label: 'Country database' }, { value: 'protection', label: 'Sign-in protection' }]} /></div>
-    <TabPanel value={tab}>{tab === 'policy' ? <AdminNetworkPolicy /> : tab === 'geodb' ? <AdminGeoDatabase /> : <AdminSecurityProtection accountNames={names} />}</TabPanel>
+    <div data-tour="security-tabs"><Tabs label="Security and access" value={tab} onChange={setTab} tabs={[{ value: 'policy', label: 'Access policy' }, { value: 'connections', label: 'Connections' }, { value: 'geodb', label: 'Country database' }, { value: 'protection', label: 'Sign-in protection' }]} /></div>
+    <TabPanel value={tab}>{tab === 'policy' ? <AdminNetworkPolicy /> : tab === 'connections' ? <AdminConnections /> : tab === 'geodb' ? <AdminGeoDatabase /> : <AdminSecurityProtection accountNames={names} />}</TabPanel>
   </>
 }
 
