@@ -85,7 +85,8 @@ Browser UI / Floccus extension
 | `tests/browser/` | Stock-Floccus, sign-in, UI, offline and native Firefox harnesses |
 | `scripts/privacy_check.py` | CI privacy and secret check over tracked files; reviewed exceptions in `scripts/privacy-allowlist.txt` |
 | `tests/perf/`, `tests/browser/screenshots.mjs`, `tests/browser/readme-screenshots.mjs` | Organizer timing scripts; documentation and README screenshots (`docs/images/readme/`) on a disposable demo server seeded by `tests/browser/lib/demo-seed.mjs` (then `scripts/optimize_screenshots.py`) |
-| `bookmarksync.sh` | One-line Docker installer and maintenance menu (install, update with backup and automatic rollback, rollback, backup, status, doctor, add-admin, uninstall); wraps `scripts/docker/maintain.sh`. Lifecycle test: `scripts/docker/test-installer.sh` (CI) |
+| `bookmarksync.sh` | One-line Debian LXC installer and menu (install, update, backup, status, repair, logs, uninstall); downloads and drives `scripts/debian/bookmarksync` (published verified builds, systemd), then enables the web-managed country database |
+| `scripts/docker/install.sh` | Docker install helper (automates the README's Docker steps; update with backup, rollback record and automatic rollback; wraps `scripts/docker/maintain.sh`). Lifecycle test: `scripts/docker/test-installer.sh` (CI) |
 | `scripts/debian/`, `scripts/docker/` | Lifecycle, restore, GeoLite, update workers and their regression tests |
 | `api/openapi.yaml` | `/api/v1` contract (checked by `TestOpenAPIContractsMatchHandlerEdgeCases`) |
 | `.github/workflows/ci.yml` | Checks on every PR; on `main` also publishes the GHCR image and a `build-<sha>` prerelease |
@@ -159,7 +160,7 @@ sh scripts/docker/test-restore-volume.sh
 sh scripts/docker/test-geoip-update.sh
 bash scripts/docker/test-admin-updates.sh
 sudo bash scripts/docker/test-image-env.sh
-sudo bash scripts/docker/test-installer.sh   # one-line installer; BMS_BUILD=0 reuses bookmarksync:local
+sudo bash scripts/docker/test-installer.sh   # Docker install helper; BMS_BUILD=0 reuses bookmarksync:local
 bash scripts/debian/test-maintenance.sh
 sudo bash scripts/debian/test-bookmarksync.sh
 sudo bash scripts/debian/test-update-queue.sh
@@ -190,7 +191,7 @@ The live instance is a Docker Compose deployment on the owner's Proxmox LXC (set
 | GeoLite | Switched to app-managed in the private `.env`; the owner still needs to enter MaxMind credentials |
 | Disk | Docker build cache cleared before the deploy; clear it again before the next one |
 
-The live LXC was set up by hand before `bookmarksync.sh` existed, so its checkout path, Compose project name and backup directory differ from the installer defaults (`/opt/bookmarksync`, project `bookmarksync`, `/srv/bookmarksync-backups`). Do not point `bookmarksync.sh update` at it until those are checked against the private notes; keep using the documented manual deploy there.
+The live LXC was set up by hand before `bookmarksync.sh` existed, so its checkout path, Compose project name and backup directory differ from the installer defaults (`/opt/bookmarksync`, project `bookmarksync`, `/srv/bookmarksync-backups`). Do not point `scripts/docker/install.sh update` (or the Debian `bookmarksync.sh`) at it until those are checked against the private notes; keep using the documented manual deploy there.
 
 How deployments are done: an agent works from the owner's workstation (through Remote Control) to reach the LXC, deploys merged `main` only when the owner authorizes it, backs up and verifies first, and keeps the newest backup. Other services on that host must be preserved; the private notes list them.
 

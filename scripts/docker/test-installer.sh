@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regression test for the one-line installer (bookmarksync.sh), run as root on a disposable host.
+# Regression test for the Docker install helper (scripts/docker/install.sh), run as root on a disposable host.
 #
 #   sudo bash scripts/docker/test-installer.sh            # static checks + full Docker lifecycle
 #   BMS_TEST_STATIC_ONLY=1 bash scripts/docker/test-installer.sh
@@ -10,7 +10,7 @@
 # Set BMS_BUILD=0 to reuse an existing bookmarksync:local image instead of building.
 set -Eeuo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
-script="$root/bookmarksync.sh"
+script="$root/scripts/docker/install.sh"
 fail() { printf 'FAIL %s\n' "$1" >&2; exit 1; }
 
 bash -n "$script" || fail 'syntax'

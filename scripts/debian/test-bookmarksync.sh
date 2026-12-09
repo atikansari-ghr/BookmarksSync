@@ -41,6 +41,9 @@ while (($#)); do
 done
 if [[ "$url" == https://api.github.com/*/releases\?* ]]; then
   cat "$BOOKMARKSYNC_TEST_RELEASE_JSON"
+elif [[ "$url" == https://api.github.com/repos/atikansari-ghr/BookmarksSync/attestations/sha256:* ]]; then
+  [[ "${BOOKMARKSYNC_TEST_NO_PUBLIC_ATTESTATION:-0}" != 1 ]] || { printf '{"attestations":[]}\n'; exit 0; }
+  printf '{"attestations":[{"bundle":{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json"}}]}\n'
 elif [[ "$url" == http://* ]]; then
   [[ -z "${BOOKMARKSYNC_TEST_CURL_LOG:-}" ]] || printf '%s\n' "$url" >> "$BOOKMARKSYNC_TEST_CURL_LOG"
   if [[ -n "${BOOKMARKSYNC_TEST_READY_URL:-}" ]]; then
@@ -74,6 +77,7 @@ EOF
 cat >"${test_root}/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$BOOKMARKSYNC_TEST_GH_LOG"
+if [[ "$1 $2" == "auth status" ]]; then [[ "${BOOKMARKSYNC_TEST_GH_ANON:-0}" != 1 ]]; exit; fi
 [[ "${BOOKMARKSYNC_TEST_ATTEST_FAIL:-0}" != 1 ]]
 EOF
 # Browser updates must not depend on sudo, sudoers or transient root units.
@@ -205,6 +209,25 @@ mkdir -p "${test_root}/attestation-root"
 attestation_output="$(BOOKMARKSYNC_TESTING=1 BOOKMARKSYNC_TEST_OS=debian BOOKMARKSYNC_INSTALL_ROOT="${test_root}/attestation-root" BOOKMARKSYNC_TEST_RELEASE_JSON="${test_root}/release-valid.json" BOOKMARKSYNC_TEST_FIXTURES="$fixtures" BOOKMARKSYNC_TEST_GH_LOG="${test_root}/gh-fail.log" BOOKMARKSYNC_TEST_SYSTEMCTL_LOG="${test_root}/systemctl.log" BOOKMARKSYNC_TEST_ATTEST_FAIL=1 BOOKMARKSYNC_PUBLIC_URL=https://bookmarks.example.com PATH="${test_root}/bin:${PATH}" bash "${installer}" install --tag "$tag" 2>&1 || true)"
 grep -Fq 'GitHub release attestation verification failed' <<<"$attestation_output"
 [[ ! -e "${test_root}/attestation-root/usr/local/bin/bookmarksync" ]]
+
+# Without a GitHub login, provenance comes from the public attestation bundle, with the
+# same workflow, branch and commit checks; a missing or failing bundle still blocks.
+anon_env=(BOOKMARKSYNC_TESTING=1 BOOKMARKSYNC_TEST_OS=debian BOOKMARKSYNC_TEST_RELEASE_JSON="${test_root}/release-valid.json" BOOKMARKSYNC_TEST_FIXTURES="$fixtures" BOOKMARKSYNC_TEST_SYSTEMCTL_LOG="${test_root}/systemctl.log" BOOKMARKSYNC_TEST_GH_ANON=1 BOOKMARKSYNC_PUBLIC_URL=https://bookmarks.example.com BOOKMARKSYNC_LISTEN=127.0.0.1:18091 PATH="${test_root}/bin:${PATH}")
+mkdir -p "${test_root}/anon-root"
+anon_output="$(env "${anon_env[@]}" BOOKMARKSYNC_INSTALL_ROOT="${test_root}/anon-root" BOOKMARKSYNC_TEST_GH_LOG="${test_root}/gh-anon.log" bash "${installer}" install --tag "$tag" 2>&1)"
+grep -Fq 'verified build provenance from the public attestation' <<<"$anon_output"
+grep -Fq -- '--bundle' "${test_root}/gh-anon.log"
+grep -Fq -- '--source-digest aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' "${test_root}/gh-anon.log"
+! grep -Fq 'release verify' "${test_root}/gh-anon.log"
+[[ -x "${test_root}/anon-root/usr/local/bin/bookmarksync" ]]
+mkdir -p "${test_root}/anon-fail-root" "${test_root}/anon-missing-root"
+anon_fail_output="$(env "${anon_env[@]}" BOOKMARKSYNC_INSTALL_ROOT="${test_root}/anon-fail-root" BOOKMARKSYNC_TEST_GH_LOG="${test_root}/gh-anon-fail.log" BOOKMARKSYNC_TEST_ATTEST_FAIL=1 bash "${installer}" install --tag "$tag" 2>&1 || true)"
+grep -Fq 'binary provenance verification failed' <<<"$anon_fail_output"
+[[ ! -e "${test_root}/anon-fail-root/usr/local/bin/bookmarksync" ]]
+anon_missing_output="$(env "${anon_env[@]}" BOOKMARKSYNC_INSTALL_ROOT="${test_root}/anon-missing-root" BOOKMARKSYNC_TEST_GH_LOG="${test_root}/gh-anon-missing.log" BOOKMARKSYNC_TEST_NO_PUBLIC_ATTESTATION=1 bash "${installer}" install --tag "$tag" 2>&1 || true)"
+grep -Fq 'no public build attestation found' <<<"$anon_missing_output"
+[[ ! -e "${test_root}/anon-missing-root/usr/local/bin/bookmarksync" ]]
+printf 'PASS: unauthenticated installs verify the public attestation bundle and still fail closed\n'
 
 mkdir -p "${test_root}/invalid-config-root"
 invalid_config_output="$(BOOKMARKSYNC_TESTING=1 BOOKMARKSYNC_TEST_OS=debian BOOKMARKSYNC_INSTALL_ROOT="${test_root}/invalid-config-root" BOOKMARKSYNC_TEST_RELEASE_JSON="${test_root}/release-valid.json" BOOKMARKSYNC_TEST_FIXTURES="$fixtures" BOOKMARKSYNC_TEST_GH_LOG="${test_root}/gh.log" BOOKMARKSYNC_TEST_SYSTEMCTL_LOG="${test_root}/systemctl.log" BOOKMARKSYNC_PUBLIC_URL=http://example.com PATH="${test_root}/bin:${PATH}" bash "${installer}" install --tag "$tag" 2>&1 || true)"

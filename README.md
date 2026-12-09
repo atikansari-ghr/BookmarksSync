@@ -22,33 +22,28 @@ subscription.
 | ![Users](docs/images/readme/admin-users.png) *Administration: accounts, roles and usage* | ![Access policy](docs/images/readme/admin-access-policy.png) *Country and network access policy* |
 | ![Glass dark](docs/images/readme/style-glass-dark.png) *Glass style, dark* | ![Phone](docs/images/readme/phone-bookmarks.png) *Works on a phone* |
 
-## Install in one line
+## Quick install
 
-On a Linux amd64 server, VM or Proxmox LXC (Debian or Ubuntu; enable *nesting* for an LXC), as
-**root**:
+There are two ways to run BookmarksSync. [Install](#install) covers both in full.
+
+**1. Debian LXC, VM or server: one command.** On a fresh **Debian 12 or 13** (amd64), as **root**:
 
 ```bash
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/atikansari-ghr/BookmarksSync/main/bookmarksync.sh)"
 ```
 
-The script installs Docker if it is missing, downloads this repository to `/opt/bookmarksync`,
-asks four questions (public address, port, management networks, trusted proxy), writes a private
-`.env`, builds the image, creates the first administrator with a random password shown once, and
-starts the server. Run the same line again for a menu with **update**, **backup**, **rollback**,
-**status**, **health check**, **logs**, **add administrator** and **uninstall**. Each one also works
-as a command, for example:
+It installs the newest published build as a systemd service, with no Docker needed. Run the same
+line again for **update**, **backup**, **status**, **repair**, **logs** and **uninstall**.
 
-```bash
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/atikansari-ghr/BookmarksSync/main/bookmarksync.sh)" -- update
-```
-
-More details are in [Install](#install).
+**2. Docker**: on any Linux amd64 host with Docker. Follow the seven steps in
+[Install with Docker](#option-2-install-with-docker-step-by-step).
 
 ## Contents
 
 - [Features](#features) · [Screenshots](#screenshots) · [How it works](#how-it-works)
-- [Install](#install) · [First steps](#first-steps) · [Connect Floccus](#connect-floccus)
-  · [Update, backup and rollback](#update-backup-and-rollback)
+- Install: [Debian LXC (one command)](#option-1-debian-lxc-one-command)
+  · [Docker (step by step)](#option-2-install-with-docker-step-by-step) · [Reverse proxy](#reverse-proxy)
+- [First steps](#first-steps) · [Connect Floccus](#connect-floccus)
 - [Security and privacy](#security-and-privacy) · [Run from source](#run-from-source)
   · [Development and testing](#development-and-testing) · [Documentation](#documentation)
 - [Status and limitations](#status-and-limitations) · [License](#license)
@@ -124,8 +119,9 @@ More details are in [Install](#install).
   capabilities dropped.
 - **Backups**: compressed full-system archives with weekly and monthly schedules, local, NFS or
   rclone destinations, retention, optional per-destination encryption and verification.
-- **Update and rollback** from the installer: every update first makes a verified backup and a
-  rollback record, and a failed start brings the previous version and its data back by itself.
+- **One-command install on a Debian LXC** with checksum- and provenance-verified builds, or a
+  step-by-step **Docker** install. Every update first makes a verified backup, and a failed start
+  brings the previous version and its data back by itself.
 
 ## Screenshots
 
@@ -185,47 +181,181 @@ them to browsers.
 
 ## Install
 
-### Requirements
+| | Option 1: Debian LXC (one command) | Option 2: Docker (step by step) |
+|---|---|---|
+| Runs as | systemd service `bookmarksync` | Docker Compose container |
+| Program | Newest published build, checksum and provenance verified | Built from this repository on your server |
+| Host | Debian 12/13 amd64 LXC, VM or server | Any Linux amd64 with Docker Engine + Compose |
+| Data | `/var/lib/bookmarksync` | Docker volume `bookmarksync_bookmarksync-data` |
+| Settings | `/etc/bookmarksync/bookmarksync.env` | `/opt/bookmarksync/.env` |
+| Updates | Same one-line command, or *Administration > Updates* | `scripts/docker/install.sh update`, or the manual steps |
 
-- Linux **amd64** (x86_64): Debian 12/13 or Ubuntu are installed automatically; any other
-  distribution works if Docker Engine with the Compose plugin is already installed.
-- 1 CPU, 512 MB RAM and 2 GB disk are plenty for a family. Root access.
-- For browser sign-in from other devices: a domain name and an **HTTPS reverse proxy**. Browsers
-  only allow passkeys and secure cookies on HTTPS, so plain `http://` is accepted only for
-  `localhost`. Floccus sync works without it.
+Both need an **HTTPS reverse proxy** and a domain name for browser sign-in. Browsers only allow
+passkeys and secure cookies on HTTPS, so plain `http://` works only for `localhost`. 1 CPU,
+512 MB RAM and 2 GB disk are enough for a family.
 
-### What the installer does
+### Option 1: Debian LXC (one command)
 
-| Step | Details |
-|---|---|
-| Docker | Installs Docker Engine and the Compose plugin from `download.docker.com` when missing (asks first). |
-| Source | Clones this repository to `/opt/bookmarksync` (`--dir` to change) and checks out `main` (`--ref` for a branch, tag or commit). |
-| Settings | Writes `/opt/bookmarksync/.env` (root only, mode 600): public address, bind address and port, management networks, trusted proxies, and the server-managed country database. Existing settings are always kept. |
-| Image | Builds `bookmarksync:local` from the checked-out commit with its version and commit embedded. |
-| Administrator | Creates the first administrator with a random 20-character password, printed once and never written to disk or to the log. |
-| Start | Starts the container, waits for its health check, and prints the address, the reverse-proxy target and the Floccus server URL. |
-| Backups | Creates `/srv/bookmarksync-backups` (`--backup-dir` to change), owned by the container user. |
+**1. Create the container** (Proxmox example): a Debian 12 or 13 template, unprivileged, 1 core,
+512 MB RAM, 4 GB disk, a static IP on your LAN. Docker is not needed, so *nesting* can stay off.
+Then open its console (`pct enter <id>`) as root.
 
-Running it again is safe: it notices the existing installation and offers an update instead.
-
-### Unattended install
+**2. Run the installer:**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/atikansari-ghr/BookmarksSync/main/bookmarksync.sh -o bookmarksync.sh
-BMS_PUBLIC_URL=https://bookmarks.example.com BMS_PORT=8080 \
-BMS_TRUSTED_PROXIES=192.0.2.10/32 BMS_ADMIN_USER=admin \
-  bash bookmarksync.sh install --yes
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/atikansari-ghr/BookmarksSync/main/bookmarksync.sh)"
 ```
 
-Other variables: `BMS_BIND`, `BMS_MANAGEMENT_CIDRS`, `BMS_ADMIN_PASSWORD`, `BMS_KEEP_BACKUPS`
-(default 10) and `BMS_KEEP_IMAGES` (default 3). `bash bookmarksync.sh help` lists everything.
+Choose **1) Install** and answer:
+
+| Question | Example | Notes |
+|---|---|---|
+| Public HTTPS address | `https://bookmarks.example.com` | The exact address your reverse proxy serves |
+| Listen address and port | `0.0.0.0:8080` | Where the reverse proxy connects |
+| Management networks | `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16` | Allowed in before a country database exists; include your LAN and proxy |
+| Administrator username and password | `admin` / at least 12 characters | The first account; others are created in the web app |
+
+The installer:
+
+1. installs `curl`, `python3` and the GitHub CLI;
+2. downloads the newest `build-<commit>` release and checks its SHA-256 checksum, its build
+   information and its GitHub build attestation (signed by this repository's CI on `main`; no
+   GitHub login needed);
+3. creates the `bookmarksync` system user, `/var/lib/bookmarksync` and the private settings file,
+   and installs the hardened `bookmarksync.service`;
+4. creates your administrator, starts the service, checks `/readyz`, and turns on the
+   web-managed country database;
+5. prints the address, the reverse-proxy target (`http://<container-ip>:8080`) and the Floccus
+   server URL.
+
+**3. Day to day:** run the same command again and pick from the menu, or add the command after `--`:
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/atikansari-ghr/BookmarksSync/main/bookmarksync.sh)" -- update
+```
+
+| Command | What it does |
+|---|---|
+| `update` | Makes a full backup and a rollback snapshot, installs the newest verified build, and restores the previous build and data if the new one does not start |
+| `backup` | Writes a verified backup ZIP to `/var/backups/bookmarksync` |
+| `status` | Version, service state and local readiness |
+| `repair` | Reinstalls the current build and service files; data is kept |
+| `logs` | The last 200 lines from `journalctl -u bookmarksync` |
+| `uninstall` | Removes the service and program; data, settings and backups are kept |
+
+Administrators can also approve updates in **Administration > Updates**: a root-owned queue
+worker runs the same verified upgrade. More details are in [docs/distribution.md](docs/distribution.md)
+and [docs/debian-maintenance.md](docs/debian-maintenance.md).
+
+### Option 2: Install with Docker (step by step)
+
+Run these commands as root on a Linux amd64 host.
+
+**Step 1: Install Docker Engine and the Compose plugin.** On Debian (for Ubuntu, replace `debian`
+with `ubuntu` in both URLs), following [Docker's guide](https://docs.docker.com/engine/install/):
+
+```bash
+apt-get update && apt-get install -y ca-certificates curl git
+install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
+echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian $(. /etc/os-release && echo "$VERSION_CODENAME") stable" \
+  > /etc/apt/sources.list.d/docker.list
+apt-get update && apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+docker compose version
+```
+
+In a Proxmox LXC, turn on **nesting** (and **keyctl** for unprivileged containers) first.
+
+**Step 2: Get the source.**
+
+```bash
+git clone https://github.com/atikansari-ghr/BookmarksSync.git /opt/bookmarksync
+cd /opt/bookmarksync
+```
+
+**Step 3: Create the settings file.** Replace the address, and add your proxy if it runs on
+another machine:
+
+```bash
+install -m 600 /dev/null .env
+cat > .env <<'EOF'
+COMPOSE_PROJECT_NAME=bookmarksync
+BOOKMARKSYNC_PUBLIC_URL=https://bookmarks.example.com
+BOOKMARKSYNC_HTTP_BIND=0.0.0.0
+BOOKMARKSYNC_HTTP_PORT=8080
+# Allowed in before a country database exists. Keep 127.0.0.1/32 for the health check.
+BOOKMARKSYNC_MANAGEMENT_CIDRS=127.0.0.1/32,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+# Reverse proxy on another machine, for example 192.0.2.10/32 (empty if none).
+BOOKMARKSYNC_TRUSTED_PROXIES=
+# Let administrators manage the MaxMind country database in the web interface.
+BOOKMARKSYNC_GEOIP_UPDATES=app
+BOOKMARKSYNC_GEOIP_DB=/var/lib/bookmarksync/geoip/GeoLite2-Country.mmdb
+EOF
+mkdir -p geoip
+```
+
+**Step 4: Build the image.** This takes a few minutes the first time:
+
+```bash
+export BOOKMARKSYNC_COMMIT=$(git rev-parse HEAD)
+export BOOKMARKSYNC_VERSION=0.0.0-${BOOKMARKSYNC_COMMIT:0:12}
+docker compose build bookmarksync
+```
+
+**Step 5: Create the first administrator.** You type the password; it is read from standard input
+and never shown:
+
+```bash
+read -rsp 'Admin password (12+ characters): ' PW; echo
+printf '%s\n' "$PW" | docker compose run --rm --no-deps -T bookmarksync \
+  user create --username admin --admin --password-stdin --data-dir /var/lib/bookmarksync
+unset PW
+```
+
+**Step 6: Start and check.**
+
+```bash
+docker compose up -d --no-build bookmarksync
+docker compose ps                     # STATUS shows (healthy) after about 15 seconds
+docker compose exec -T bookmarksync /usr/local/bin/bookmarksync healthcheck && echo ready
+```
+
+**Step 7: Back up, update and roll back.** Create a backup folder that the container user can write:
+
+```bash
+install -d -o 65532 -g 65532 -m 700 /srv/bookmarksync-backups
+bash scripts/docker/maintain.sh backup /srv/bookmarksync-backups     # verified backup now
+```
+
+To update by hand: make a backup, then fetch, build and restart:
+
+```bash
+bash scripts/docker/maintain.sh backup /srv/bookmarksync-backups
+git pull
+export BOOKMARKSYNC_COMMIT=$(git rev-parse HEAD) BOOKMARKSYNC_VERSION=0.0.0-$(git rev-parse --short=12 HEAD)
+docker compose build bookmarksync && docker compose up -d --no-build bookmarksync
+```
+
+Or let the helper do it. It keeps the old image, writes a rollback record, and restores the
+previous version and data if the new one fails its health check:
+
+```bash
+bash scripts/docker/install.sh update      # also: backup, rollback, status, doctor, logs, add-admin
+```
+
+`scripts/docker/install.sh` can also perform steps 1 to 6 for you on a new host (`bash
+scripts/docker/install.sh install`). It prints a random administrator password once. Lower-level
+Docker tools (restore to a new folder, published images, the optional GeoLite updater container)
+are in [docs/docker-operations.md](docs/docker-operations.md), and backups in
+[docs/backup-restore.md](docs/backup-restore.md).
 
 ### Reverse proxy
 
-Point your proxy at `http://<server-ip>:8080` and use the public address you gave the installer.
-If the proxy runs on another machine (for example a Pangolin/Newt or Nginx Proxy Manager host),
-enter its address as a **trusted proxy**, so the server uses the real client address from
-`X-Forwarded-For` for the country policy, sign-in protection and logs. Caddy example:
+Point your proxy at `http://<server-ip>:8080` for the public address you configured. If the
+proxy runs on another machine (for example a Pangolin/Newt or Nginx Proxy Manager host), add its
+address to the **trusted proxies** (`BOOKMARKSYNC_TRUSTED_PROXIES` in the settings file). The
+server then uses the real client address from `X-Forwarded-For` for the country policy, sign-in
+protection and logs. Caddy example:
 
 ```caddyfile
 bookmarks.example.com {
@@ -233,14 +363,17 @@ bookmarks.example.com {
 }
 ```
 
+After changing the settings file, restart: `systemctl restart bookmarksync` (LXC) or
+`docker compose up -d --no-build bookmarksync` (Docker).
+
 ## First steps
 
-1. **Sign in** at your public address with the administrator name and the one-time password.
-   Change the password and add a **passkey** under *Account > Security*.
+1. **Sign in** at your public address with the administrator you created. Add a **passkey** under
+   *Account > Security*.
 2. **Country database**: under *Administration > Security & Access > Country database*, enter a
    free [MaxMind GeoLite2](https://www.maxmind.com/en/geolite2/signup) account ID and licence key and
-   press *Update now*. Until a database is loaded, only the **management networks** from `.env`
-   (loopback and private LAN ranges by default) can reach the server.
+   press *Update now*. Until a database is loaded, only the **management networks** from the
+   settings file (loopback and the networks you entered) can reach the server.
 3. **Access policy**: under *Access policy*, choose the countries that may connect. The default
    allows Saudi Arabia and India and denies unknown locations, so adjust it to your countries before
    you open the server to the Internet. Changes that would lock you out need a confirmation.
@@ -264,40 +397,6 @@ bookmarks.example.com {
 
 The full guide, including the E043/E049 failsafe errors, is in
 [docs/guides/user/floccus.md](docs/guides/user/floccus.md).
-
-## Update, backup and rollback
-
-Run the one-line command again, or use the copy in the installation directory:
-
-```bash
-bash /opt/bookmarksync/bookmarksync.sh update      # latest main
-bash /opt/bookmarksync/bookmarksync.sh backup      # verified backup now
-bash /opt/bookmarksync/bookmarksync.sh rollback    # back to before the last update
-bash /opt/bookmarksync/bookmarksync.sh status      # version, address, backups
-bash /opt/bookmarksync/bookmarksync.sh doctor      # health checks
-bash /opt/bookmarksync/bookmarksync.sh add-admin NAME
-```
-
-An **update**:
-
-1. stops the app briefly and writes a verified backup to `/srv/bookmarksync-backups`, plus a
-   rollback record that pairs the backup with the exact image that was running;
-2. keeps that image as `bookmarksync:rollback-<commit>`;
-3. builds the new version and starts it;
-4. if it does not pass its health check, restores the backup with the previous image and the
-   previous source, and reports the failed update. The failed data is kept inside the volume
-   (`.bookmarksync-failed-*`) for inspection.
-
-Older backups beyond the newest 10 and rollback images beyond the newest 3 are removed after a
-successful update. Copy backups to another disk or machine as well: the server can also write
-scheduled backups to NFS or any rclone remote from *Administration > Backups & Recovery*.
-A **rollback** restores the data saved before the last update, so changes made since then are lost
-(a backup of the current state is made first). Lower-level Docker tools are in
-[docs/docker-operations.md](docs/docker-operations.md), backups and restores in
-[docs/backup-restore.md](docs/backup-restore.md).
-
-Without Docker, a Debian/LXC systemd package flow is available in
-[docs/distribution.md](docs/distribution.md).
 
 ## Security and privacy
 
@@ -375,8 +474,9 @@ bookmarks, floccus, backup, network, security, server), `web/` (React UI source)
   fake OpenID provider; physical passkeys remain an operator check.
 - Real MaxMind credentials, SMTP and Telegram delivery need your own accounts.
 - Linux amd64 only. The server speaks plain HTTP and is meant to sit behind a TLS proxy.
-- The CLI has no password-reset command: use another administrator, or create one with
-  `bookmarksync.sh add-admin` and reset the account in *Administration > Users*.
+- The CLI has no password-reset command: use another administrator, or create one on the server
+  (`bookmarksync user create --admin …`, or `scripts/docker/install.sh add-admin` for Docker) and
+  reset the account in *Administration > Users*.
 
 ## License
 

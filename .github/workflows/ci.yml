@@ -217,8 +217,10 @@ jobs:
         run: docker compose --profile geoip config --quiet
       - name: Isolated Docker image and runtime regression
         run: sudo --preserve-env=PATH bash scripts/docker/test-runtime.sh
-      - name: One-line installer lifecycle (install, update, rollback)
+      - name: Docker install helper lifecycle (install, update, rollback)
         run: sudo --preserve-env=PATH bash scripts/docker/test-installer.sh
+      - name: Newest published build verifies without a GitHub login (Debian one-line install)
+        run: env -u GH_TOKEN -u GITHUB_TOKEN bash scripts/debian/bookmarksync verify
 
   build:
     needs: [test, race, govulncheck, browser-harness, npm-audit, web, ui-smoke, docker]

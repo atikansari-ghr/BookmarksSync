@@ -25,6 +25,14 @@ The Debian amd64 control script supports fresh install, explicit-version upgrade
 
 See [Debian maintenance](debian-maintenance.md) for diagnostics, independent backup, restore into a new directory and uninstall commands that retain application data, configuration and backups.
 
+On a fresh Debian LXC the one-line `bookmarksync.sh` at the repository root downloads this script, asks for the settings and runs it (see the [README](../README.md#option-1-debian-lxc-one-command)):
+
+```sh
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/atikansari-ghr/BookmarksSync/main/bookmarksync.sh)"
+```
+
+When the GitHub CLI is not signed in (the normal case on a new server), the script reads the build's public attestation bundle from the GitHub API and verifies it offline with `gh attestation verify --bundle`, with the same workflow, branch and commit requirements; only the release-immutability check (`gh release verify`) needs a login and is skipped. `scripts/debian/bookmarksync verify [--tag TAG]` runs that check without installing.
+
 ```sh
 sudo scripts/debian/bookmarksync install
 sudo scripts/debian/bookmarksync upgrade --tag build-<full-40-character-commit-sha>
@@ -61,13 +69,7 @@ See the official [GitHub image attestation guide](https://github.com/actions/att
 
 ## Docker Compose
 
-The quickest way is the one-line installer, which performs the steps below for you (Docker, `.env`, local build, first administrator, start) and adds update with automatic rollback:
-
-```sh
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/atikansari-ghr/BookmarksSync/main/bookmarksync.sh)"
-```
-
-See the [README](../README.md#install) for its options. The manual steps follow.
+The README has a [step-by-step Docker install](../README.md#option-2-install-with-docker-step-by-step). `scripts/docker/install.sh` automates it (Docker, `.env`, local build, first administrator, start) and adds update with automatic rollback. The detailed manual steps follow.
 
 Use [Docker operations](docker-operations.md) for opt-in GeoLite scheduling, protected credential setup and lifecycle helper commands. Set `BOOKMARKSYNC_IMAGE` to a verified `ghcr.io/atikansari-ghr/bookmarksync@sha256:<digest>` when deploying a published image; use `docker compose pull` followed by `docker compose up -d --no-build` after making an independent backup. Leave it unset for local builds.
 

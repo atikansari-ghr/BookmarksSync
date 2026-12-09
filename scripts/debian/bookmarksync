@@ -43,6 +43,7 @@ Commands:
   install                 Install the latest published verified build
   upgrade --tag TAG       Upgrade to an explicit SHA-addressed release
   repair --tag TAG         Reinstall a verified release and managed service files
+  verify [--tag TAG]       Download and verify a release without installing anything
   diagnostics              Print sanitized state, version and local readiness
   backup --output PATH     Create and verify an independent full backup ZIP
   restore --file PATH --target-dir PATH
@@ -148,9 +149,52 @@ download_and_verify_release() {
   grep -Fxq "commit=${commit}" "${directory}/BUILD_INFO.txt" || fail "build metadata does not match the release tag"
   grep -Fxq "version=0.0.0-${commit:0:12}" "${directory}/BUILD_INFO.txt" || fail "release version does not match its commit"
   command -v gh >/dev/null 2>&1 || fail "GitHub CLI is required for release provenance verification"
-  gh release verify "$tag" --repo "$repository" >/dev/null || fail "GitHub release attestation verification failed"
-  gh attestation verify "${directory}/bookmarksync-linux-amd64" --repo "$repository" \
-    --signer-workflow "$signer_workflow" --source-ref refs/heads/main --source-digest "$commit" >/dev/null || fail "binary provenance verification failed"
+  if gh auth status >/dev/null 2>&1; then
+    gh release verify "$tag" --repo "$repository" >/dev/null || fail "GitHub release attestation verification failed"
+    gh attestation verify "${directory}/bookmarksync-linux-amd64" --repo "$repository" \
+      --signer-workflow "$signer_workflow" --source-ref refs/heads/main --source-digest "$commit" >/dev/null || fail "binary provenance verification failed"
+  else
+    # A fresh server has no GitHub login. The repository is public, so its attestation
+    # bundles can be read anonymously and checked offline against Sigstore with the same
+    # workflow, branch and commit requirements. Only the release-immutability check
+    # (gh release verify) needs a login and is skipped.
+    fetch_public_attestations "${directory}/bookmarksync-linux-amd64" "${directory}/attestations.jsonl"
+    gh attestation verify "${directory}/bookmarksync-linux-amd64" --repo "$repository" --bundle "${directory}/attestations.jsonl" \
+      --signer-workflow "$signer_workflow" --source-ref refs/heads/main --source-digest "$commit" >/dev/null || fail "binary provenance verification failed"
+    printf 'bookmarksync: verified build provenance from the public attestation (GitHub CLI not signed in)\n'
+  fi
+}
+
+fetch_public_attestations() {
+  local file="$1" output="$2" digest payload
+  digest="$(sha256sum -- "$file")"; digest="${digest%% *}"
+  [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || fail "cannot hash release binary"
+  payload="$(curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' \
+    -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/${repository}/attestations/sha256:${digest}")" \
+    || fail "cannot read the public build attestation"
+  python3 -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+    bundles = [a["bundle"] for a in data.get("attestations", []) if isinstance(a, dict) and isinstance(a.get("bundle"), dict)]
+except Exception:
+    raise SystemExit(2)
+if not bundles:
+    raise SystemExit(3)
+with open(sys.argv[1], "w", encoding="utf-8") as out:
+    for b in bundles:
+        out.write(json.dumps(b) + "\n")
+' "$output" <<<"$payload" || fail "no public build attestation found for this binary"
+}
+
+verify_release_command() {
+  local tag="$1" selected directory
+  selected="$(resolve_release_tag "$tag")"
+  directory="$(mktemp -d)"
+  cleanup_directory="$directory"
+  trap cleanup_temporary_directory EXIT
+  download_and_verify_release "$selected" "$directory"
+  printf 'bookmarksync: %s passed checksum and provenance verification\n' "$selected"
 }
 
 managed_path() {
@@ -1046,6 +1090,16 @@ main() {
         backup) [[ -n "$output" ]] || fail 'backup requires --output'; maintenance_backup "$output";;
         restore) [[ -n "$archive" && -n "$target" ]] || fail 'restore requires --file and --target-dir'; maintenance_restore "$archive" "$target";;
       esac
+      ;;
+    verify)
+      while (($# > 0)); do
+        case "$1" in
+          --tag) (($# >= 2)) || fail "--tag requires a value"; tag="$2"; shift 2 ;;
+          *) fail "unknown option: $1" ;;
+        esac
+      done
+      [[ -z "$tag" || "$tag" =~ ^build-[0-9a-f]{40}$ ]] || fail "tag must match build- followed by the full 40-character lowercase commit SHA"
+      verify_release_command "$tag"
       ;;
     install|upgrade|repair)
       while (($# > 0)); do
