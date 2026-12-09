@@ -70,9 +70,13 @@ func (g *Gate) Middleware(next http.Handler) http.Handler {
 		if log == nil {
 			log = slog.Default()
 		}
+		note := connNoteFrom(r.Context())
 		ip, err := ResolveClientIP(r, g.TrustedProxies)
 		if err != nil {
-			log.Warn("client access denied", "reason", "client_address_unresolved")
+			if note != nil {
+				note.Reason = ReasonUnresolved
+			}
+			log.Warn("client access denied", "reason", "client_address_unresolved", "detail", err.Error())
 			writeAccessError(w, http.StatusForbidden, "access_denied", "access denied")
 			return
 		}
@@ -89,6 +93,11 @@ func (g *Gate) Middleware(next http.Handler) http.Handler {
 			return
 		}
 		decision := g.Evaluator().Evaluate(ip, policy, g.now())
+		if note != nil {
+			peer, perr := parsePeer(r.RemoteAddr)
+			*note = ConnNote{Evaluated: true, Client: ip, ViaTrustedProxy: perr == nil && contains(g.TrustedProxies, peer),
+				Allowed: decision.Allowed, Reason: decision.Reason, Rule: decision.Rule, Country: decision.Country, User: note.User}
+		}
 		if !decision.Allowed {
 			writeAccessError(w, http.StatusForbidden, "access_denied", "access denied")
 			return

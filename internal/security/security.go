@@ -133,6 +133,7 @@ type Service struct {
 	auditDropped uint64
 
 	traffic trafficCounts
+	conns   connectionLog
 }
 
 // New loads settings and active blocks from db.
@@ -156,7 +157,7 @@ func New(ctx context.Context, db *sql.DB, opts Options) (*Service, error) {
 		opts.RefreshInterval = 15 * time.Second
 	}
 	s := &Service{db: db, now: opts.Now, log: opts.Logger, lookup: opts.Lookup, opts: opts,
-		failures: map[string]*failWindow{}, blocks: map[string]activeBlock{}, traffic: newTrafficCounts()}
+		failures: map[string]*failWindow{}, blocks: map[string]activeBlock{}, traffic: newTrafficCounts(), conns: newConnectionLog(opts.Now())}
 	settings, err := s.loadSettings(ctx)
 	if err != nil {
 		return nil, err
