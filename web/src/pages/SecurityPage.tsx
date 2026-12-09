@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { type Provider } from '../api'
 import { useApp } from '../context'
-import { TabPanel, Tabs, Workspace } from '../components/Workspace'
+import { ACCOUNT_TAB, TabPanel, Tabs, Workspace } from '../components/Workspace'
 import { AppearanceSection } from '../sections/Appearance'
 import { LinkedAccountsSection } from '../sections/LinkedAccounts'
 import { PasskeysSection } from '../sections/Passkeys'
@@ -59,6 +59,19 @@ export function SecurityPage({ initialNotice }: { initialNotice?: string }) {
 
   const notify = useCallback<Notify>((m) => setNotice(m), [])
   const [tab, setTab] = useState<AccountTab>(tabFromUrl)
+  // The account menu can target a tab while this page is already open.
+  useEffect(() => {
+    const showTabs = () => document.querySelector('[data-tour="account-tabs"]')?.scrollIntoView?.({ block: 'start' })
+    // Arriving on the Appearance tab (account menu or a link): bring the tabs into view, which on phones sit below the profile.
+    if (tabFromUrl() === 'appearance') requestAnimationFrame(showTabs)
+    const onTab = (e: Event) => {
+      const t = (e as CustomEvent<string>).detail
+      setTab(TABS.some((x) => x.value === t) ? (t as AccountTab) : 'security')
+      if (t === 'appearance') showTabs()
+    }
+    window.addEventListener(ACCOUNT_TAB, onTab)
+    return () => window.removeEventListener(ACCOUNT_TAB, onTab)
+  }, [])
   function choose(next: AccountTab) {
     setTab(next)
     const url = new URL(window.location.href)
