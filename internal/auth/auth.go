@@ -23,6 +23,7 @@ import (
 
 	"github.com/atikansari-ghr/BookmarksSync/internal/config"
 	"github.com/atikansari-ghr/BookmarksSync/internal/identity"
+	"github.com/atikansari-ghr/BookmarksSync/internal/network"
 	"github.com/atikansari-ghr/BookmarksSync/internal/server"
 )
 
@@ -319,6 +320,7 @@ func (h *Handler) requireSession(next http.Handler, allowRestricted bool) http.H
 			server.WriteError(w, http.StatusForbidden, "password_change_required", "set a new password to continue")
 			return
 		}
+		network.NoteUser(r.Context(), user.Username)
 		st := &authState{sess: sess, user: user, secret: c.Value}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, st)))
 	})
@@ -511,6 +513,7 @@ func (h *Handler) startSession(w http.ResponseWriter, r *http.Request, user iden
 		}
 	}
 	h.log.Info(event, "user_id", user.ID, "session_id", sess.ID, "peer", peerKey(r.RemoteAddr))
+	network.NoteUser(r.Context(), user.Username)
 	if method := sessionMethods[event]; method != "" && h.logins != nil {
 		h.logins.RecordSuccess(r.Context(), r, method, user.ID)
 		if t, ok := h.logins.(TemporaryLoginRecorder); ok && sess.Restricted {

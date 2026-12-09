@@ -3,7 +3,7 @@ title: Network access, GeoIP and recovery
 summary: Country and IP rules, the country database, trusted proxies and management networks, safe apply with automatic rollback, and local recovery commands.
 icon: globe
 order: 30
-keywords: network, geoip, country, maxmind, ip rules, block, trust, trusted proxies, management cidrs, policy, rollback, recovery, sign-in protection
+keywords: network, connections, connection status, blocked, x-forwarded-for, reverse proxy, tunnel, geoip, country, maxmind, ip rules, block, trust, trusted proxies, management cidrs, policy, rollback, recovery, sign-in protection
 screen: /admin/security
 tour: admin-network
 related: admin/activity-health, admin/notifications
@@ -11,7 +11,7 @@ related: admin/activity-health, admin/notifications
 
 # Network access, GeoIP and recovery
 
-Every request passes a network check before it reaches sign-in, sync or the API. Open **Administration → Security & Access**. It has three tabs.
+Every request passes a network check before it reaches sign-in, sync or the API. Open **Administration → Security & Access**. It has four tabs.
 
 ![Security & Access with the Access policy, Country database and Sign-in protection tabs](images/admin-security-tabs.png)
 _Security & Access and its three tabs._
@@ -32,6 +32,27 @@ Blocks always win over trust rules and allowances.
 3. Within 120 seconds choose **Keep this change**, from a connection the new rules still allow. If you don't, the change is rolled back automatically, even across a restart.
 
 **Undo now** cancels a pending change. Only one change can wait at a time.
+
+## Connections
+
+**Connections** lists who reached the server recently and how each request was judged. Use it when someone is refused and you don't know why. Each entry shows:
+
+- the **judged address** (the one the access policy checked) and, if the request came through a proxy or tunnel, the **TCP peer** and the `X-Forwarded-For` header it sent;
+- **Allowed**, **Refused** or **Blocked address**, with the reason and the matching rule (for example *Trusted network rule · 192.0.2.0/24*);
+- the account that signed in, if any, the browser or app, the request type and how many requests were seen.
+
+Filter by **Allowed** or **Refused**, search by address, account or browser, and leave **Live** on to refresh every few seconds. A refused entry explains what to change and offers **Copy trust rule** (the address as a /32 and, for IPv4, its /24) or **Copy trusted-proxy setting** when a proxy forwarded the visitor's address but isn't a trusted proxy.
+
+The list is kept in server memory only, holds up to 500 distinct connections, and starts empty after a restart. **Clear** empties it.
+
+### Reverse proxies and tunnels
+
+When a reverse proxy or tunnel connector forwards traffic, the server sees the connector's address unless that connector is listed in `BOOKMARKSYNC_TRUSTED_PROXIES` on the host. Two common fixes:
+
+- Trust the connector's address with an IP **Trust** rule, so everything arriving through it skips the country check.
+- Or add the connector to `BOOKMARKSYNC_TRUSTED_PROXIES` and restart, so the visitor's own address (from `X-Forwarded-For`) is judged instead. Then trust the visitors' range, or let their countries through.
+
+Tunnel and VPN client addresses usually come from shared carrier-grade NAT space and have no country, so they are refused as *Location unknown* unless a trust rule contains them. Check the judged address in **Connections** and make sure your rule's range really contains it.
 
 ## Country database
 

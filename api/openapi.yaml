@@ -1110,6 +1110,36 @@ components:
       properties:
         key: {type: string}
         requests: {type: integer, format: int64}
+    ConnectionReport:
+      type: object
+      required: [items, since, capacity, trustedProxies, yourAddress]
+      properties:
+        since: {type: string, format: date-time, description: When the in-memory log started (server start or last clear).}
+        capacity: {type: integer, description: Most distinct connections kept; the oldest are dropped first.}
+        trustedProxies: {type: array, items: {type: string}, description: BOOKMARKSYNC_TRUSTED_PROXIES as configured on the host.}
+        yourAddress: {type: string, description: The address this request was judged as.}
+        items:
+          type: array
+          items:
+            type: object
+            required: [client, peer, peerTrustedProxy, forwardedFor, realIp, country, decision, reason, rule, user, userAgent, category, lastStatus, requests, firstSeen, lastSeen]
+            properties:
+              client: {type: string, description: Address the access policy judged; empty when it could not be resolved.}
+              peer: {type: string, description: TCP peer (the client itself or the last proxy or tunnel hop).}
+              peerTrustedProxy: {type: boolean}
+              forwardedFor: {type: string, description: X-Forwarded-For as received (clipped).}
+              realIp: {type: string, description: X-Real-IP as received (informational only; never trusted).}
+              country: {type: string}
+              decision: {type: string, enum: [allowed, denied_network, denied_block]}
+              reason: {type: string}
+              rule: {type: string, description: Matching block or trust rule CIDR, if any.}
+              user: {type: string, description: Account that authenticated, if any.}
+              userAgent: {type: string}
+              category: {type: string}
+              lastStatus: {type: integer}
+              requests: {type: integer, format: int64}
+              firstSeen: {type: string, format: date-time}
+              lastSeen: {type: string, format: date-time}
     TrafficReport:
       type: object
       required: [summary, recorder]
@@ -1837,6 +1867,9 @@ paths:
     get: {operationId: adminListSecurityAudit, security: [{sessionCookie: []}], x-admin-required: true, parameters: [{name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 500}}, {name: before, in: query, required: false, schema: {type: integer, format: int64, minimum: 1}}, {name: event, in: query, required: false, schema: {type: string}}, {name: outcome, in: query, required: false, schema: {type: string, enum: [success, failure, denied]}}], responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/SecurityAuditPage'}}}, description: Redacted security events, newest first. No usernames typed at sign-in, secrets, paths or bookmark data.}, default: {$ref: '#/components/responses/Error'}}, summary: List Security Audit Events}
   /admin/security/traffic:
     get: {operationId: adminGetTraffic, security: [{sessionCookie: []}], x-admin-required: true, parameters: [{name: hours, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 2160}}], responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/TrafficReport'}}}, description: Hourly aggregates by route category, status class, country and access decision. No raw paths, query strings or user identifiers.}, default: {$ref: '#/components/responses/Error'}}, summary: Get Traffic Analytics}
+  /admin/security/connections:
+    get: {operationId: adminListConnections, security: [{sessionCookie: []}], x-admin-required: true, parameters: [{name: decision, in: query, required: false, schema: {type: string, enum: [all, allowed, denied]}}, {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 500, default: 200}}], responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/ConnectionReport'}}}, description: "Recent distinct connections, newest first: the judged client address, the TCP peer and forwarded headers, the access decision and the rule or reason behind it. Memory only; cleared on restart."}, default: {$ref: '#/components/responses/Error'}}, summary: List Recent Connections}
+    delete: {operationId: adminClearConnections, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, responses: {"204": {description: Connection log cleared.}, default: {$ref: '#/components/responses/Error'}}, summary: Clear Recent Connections}
   /admin/security/audit/export:
     get: {operationId: adminExportSecurityAudit, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, parameters: [{name: days, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 3650, default: 30}}], responses: {"200": {content: {text/csv: {schema: {type: string}}}, description: "CSV attachment of the redacted audit entries from the last N days, newest first, at most 50000 rows (a final export_truncated row marks a cut-off). The export itself is audited as audit_exported before any data is sent; 503 audit_unavailable if that fails. Sent with Cache-Control no-store, nosniff and a sandboxing CSP."}, default: {$ref: '#/components/responses/Error'}}, summary: Export Security Audit (CSV)}
   /admin/security/traffic/export:
