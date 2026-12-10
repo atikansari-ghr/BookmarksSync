@@ -35,6 +35,10 @@ type ManagerOptions struct {
 	Context       context.Context
 	Now           func() time.Time
 	OnRunComplete func(Trigger, error)
+	// Sealer protects SMB share passwords; without it SMB passwords cannot be saved.
+	Sealer Sealer
+	// Shares controls host-mounted NFS shares; nil when the helper is not set up.
+	Shares ShareMounter
 }
 
 type Manager struct {
@@ -47,6 +51,8 @@ type Manager struct {
 	store         *Store
 	now           func() time.Time
 	onRunComplete func(Trigger, error)
+	sealer        Sealer
+	shares        ShareMounter
 	gate          chan struct{}
 	changed       chan struct{}
 	runWG         sync.WaitGroup
@@ -70,7 +76,8 @@ func NewManager(opts ManagerOptions) (*Manager, error) {
 	}
 	return &Manager{db: opts.DB, dataDir: opts.DataDir, build: opts.Build, drivers: opts.Drivers,
 		assetsMu: opts.SnapshotLock, ctx: opts.Context, store: NewStore(opts.DB.SQL(), opts.Now), now: opts.Now,
-		gate: make(chan struct{}, 1), changed: make(chan struct{}, 1), onRunComplete: opts.OnRunComplete}, nil
+		gate: make(chan struct{}, 1), changed: make(chan struct{}, 1), onRunComplete: opts.OnRunComplete,
+		sealer: opts.Sealer, shares: opts.Shares}, nil
 }
 
 func (m *Manager) Snapshot(ctx context.Context) (Snapshot, error) {
@@ -84,6 +91,7 @@ func (m *Manager) Snapshot(ctx context.Context) (Snapshot, error) {
 	}
 	for i := range destinations {
 		destinations[i].RecoveryKeyAvailable = destinationRecoveryKeyAvailable(m.dataDir, destinations[i].ID)
+		destinations[i] = destinations[i].Public()
 	}
 	runs, err := m.store.ListRuns(ctx, 50)
 	if err != nil {
@@ -118,7 +126,77 @@ func (m *Manager) RecoverInterrupted(ctx context.Context) (int64, error) {
 }
 
 func (m *Manager) SaveDestination(ctx context.Context, destination Destination) (Destination, error) {
-	if destination.ID != "" && destination.Encrypted {
+	saved, err := m.saveDestination(ctx, destination)
+	if err != nil {
+		return Destination{}, err
+	}
+	return saved.Public(), nil
+}
+
+// prepareShareSecret seals a newly entered SMB password (binding it to the
+// destination id, chosen here for new destinations) or keeps the stored one.
+func (m *Manager) prepareShareSecret(destination *Destination) error {
+	destination.sealedSecret, destination.keepSecret = nil, false
+	if destination.Kind != DestinationSMB || destination.Share == nil {
+		return nil
+	}
+	if destination.ID == "" {
+		id, err := randomHex(16)
+		if err != nil {
+			return err
+		}
+		destination.ID, destination.create = id, true
+	}
+	password := destination.Share.Password
+	if password == "" {
+		destination.keepSecret = !destination.create
+		return nil
+	}
+	if len(password) > 256 {
+		return fmt.Errorf("%w: SMB password is too long", ErrInvalidDestination)
+	}
+	if m.sealer == nil {
+		return fmt.Errorf("%w: share passwords cannot be stored without the instance key", ErrInvalidDestination)
+	}
+	sealed, err := m.sealer.Seal([]byte(password), sharePasswordBinding(destination.ID))
+	if err != nil {
+		return errors.New("SMB password could not be protected")
+	}
+	destination.sealedSecret = sealed
+	return nil
+}
+
+func (m *Manager) saveDestination(ctx context.Context, destination Destination) (Destination, error) {
+	destination.create = false
+	if err := m.prepareShareSecret(&destination); err != nil {
+		return Destination{}, err
+	}
+	if destination.create && destination.Encrypted {
+		// The id exists only in memory; create the row first, then its key.
+		destination.Encrypted = false
+		saved, err := m.store.SaveDestination(ctx, destination)
+		if err != nil {
+			return Destination{}, err
+		}
+		saved.Encrypted, saved.keepSecret = true, true
+		saved.Share.Password = ""
+		key, _, keyErr := ensureDestinationKey(m.dataDir, saved.ID)
+		for i := range key {
+			key[i] = 0
+		}
+		if keyErr != nil {
+			_ = m.store.DeleteDestination(ctx, saved.ID)
+			return Destination{}, keyErr
+		}
+		if saved, err = m.store.SaveDestination(ctx, saved); err != nil {
+			_ = removeDestinationKey(m.dataDir, saved.ID)
+			_ = m.store.DeleteDestination(ctx, saved.ID)
+			return Destination{}, err
+		}
+		saved.RecoveryKeyAvailable = destinationRecoveryKeyAvailable(m.dataDir, saved.ID)
+		return saved, nil
+	}
+	if destination.ID != "" && !destination.create && destination.Encrypted {
 		key, created, err := ensureDestinationKey(m.dataDir, destination.ID)
 		if err != nil {
 			return Destination{}, err
@@ -163,10 +241,51 @@ func (m *Manager) ExportDestinationRecoveryKey(ctx context.Context, id string) (
 }
 
 func (m *Manager) DeleteDestination(ctx context.Context, id string) error {
-	return m.store.DeleteDestination(ctx, id)
+	destination, err := m.findDestination(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := m.store.DeleteDestination(ctx, id); err != nil {
+		return err
+	}
+	if destination.Kind == DestinationNFSShare && m.shares != nil {
+		// Best effort: the helper also forgets shares it no longer hears about.
+		_ = m.shares.Forget(context.WithoutCancel(ctx), id)
+	}
+	return nil
+}
+
+func (m *Manager) findDestination(ctx context.Context, id string) (Destination, error) {
+	destinations, err := m.store.ListDestinations(ctx)
+	if err != nil {
+		return Destination{}, err
+	}
+	for _, d := range destinations {
+		if d.ID == id {
+			return d, nil
+		}
+	}
+	return Destination{}, sql.ErrNoRows
 }
 
 func (m *Manager) TestDestination(ctx context.Context, destination Destination) error {
+	destination.sealedSecret, destination.create, destination.keepSecret = nil, false, false
+	if destination.IsShare() {
+		share, ref, err := normalizeShare(destination.Kind, destination.Share)
+		if err != nil {
+			return fmt.Errorf("%w: %v", ErrInvalidDestination, err)
+		}
+		destination.Share, destination.Reference = &share, ref
+		if destination.ID != "" {
+			stored, err := m.findDestination(ctx, destination.ID)
+			if err != nil {
+				return err
+			}
+			if stored.Kind == destination.Kind && share.Password == "" {
+				destination.sealedSecret = stored.sealedSecret
+			}
+		}
+	}
 	driver := m.drivers[destination.Kind]
 	if driver == nil {
 		return errors.New("backup destination type is unavailable")

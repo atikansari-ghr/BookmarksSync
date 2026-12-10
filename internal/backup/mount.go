@@ -6,8 +6,14 @@ import (
 )
 
 func mountTypeFromInfo(pathValue, contents string) string {
+	_, kind := mountPointFromInfo(pathValue, contents)
+	return kind
+}
+
+// mountPointFromInfo returns the mount point containing pathValue and its type.
+func mountPointFromInfo(pathValue, contents string) (string, string) {
 	pathValue = path.Clean(pathValue)
-	best, kind := -1, ""
+	best, kind, point := -1, "", ""
 	for _, line := range strings.Split(contents, "\n") {
 		fields := strings.Fields(line)
 		separator := -1
@@ -27,9 +33,10 @@ func mountTypeFromInfo(pathValue, contents string) string {
 		if len(mountPoint) >= best {
 			best = len(mountPoint)
 			kind = fields[separator+1]
+			point = mountPoint
 		}
 	}
-	return kind
+	return point, kind
 }
 
 func mountedWithin(mountPoint, target string) bool {

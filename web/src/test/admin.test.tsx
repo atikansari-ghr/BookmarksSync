@@ -282,6 +282,51 @@ describe('admin workspace', () => {
     expect(api.find('POST', '/api/v1/admin/backups/destinations')[0].body).toMatchObject({ encrypted: true, enabled: true })
   })
 
+  it('adds an SMB share with a write-only password and mounts an NFS share through the helper', async () => {
+    go('/admin/backups')
+    const routes = adminRoutes()
+    const nfsID = 'fedcba9876543210fedcba9876543210'
+    const smbID = '00112233445566778899aabbccddeeff'
+    routes['GET /api/v1/admin/backups'] = { status: 200, body: { schedule: (routes['GET /api/v1/admin/backups'].body as { schedule: unknown }).schedule, runs: [], running: false, shareHelper: true, nfsOptions: ['hard', 'soft', 'nolock'],
+      destinations: [
+        { id: nfsID, label: 'Synology NFS', kind: 'nfs_share', reference: 'nas:/volume1/bms', enabled: true, encrypted: false, share: { host: 'nas', export: '/volume1/bms' }, mount: { state: 'unmounted' } },
+        { id: smbID, label: 'Office SMB', kind: 'smb', reference: '//files/backups', enabled: true, encrypted: false, share: { host: 'files', share: 'backups', username: 'svc', hasPassword: true } },
+      ] } }
+    routes[`POST /api/v1/admin/backups/destinations/${nfsID}/mount`] = { status: 200, body: { state: 'mounted' } }
+    routes[`PUT /api/v1/admin/backups/destinations/${smbID}`] = { status: 200, body: { id: smbID } }
+    const api = mockServer(routes)
+    const user = userEvent.setup()
+    render(<App />)
+    const nfsRow = (await screen.findByText('Synology NFS')).closest('li') as HTMLElement
+    expect(nfsRow.textContent).toContain('Not mounted')
+    await user.click(within(nfsRow).getByRole('button', { name: 'Mount' }))
+    await waitFor(() => expect(api.find('POST', `/api/v1/admin/backups/destinations/${nfsID}/mount`)).toHaveLength(1))
+    expect(await screen.findByText('Share mounted.')).toBeInTheDocument()
+
+    const smbRow = screen.getByText('Office SMB').closest('li') as HTMLElement
+    await user.click(within(smbRow).getByRole('button', { name: 'Edit' }))
+    expect(screen.getByLabelText('Password')).toHaveValue('')
+    expect(screen.getByLabelText('Password')).toHaveAttribute('placeholder', 'Saved; leave empty to keep it')
+    fireEvent.change(screen.getByLabelText('Label'), { target: { value: 'Office SMB 2' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save destination' }))
+    await waitFor(() => expect(api.find('PUT', `/api/v1/admin/backups/destinations/${smbID}`)).toHaveLength(1))
+    const body = api.find('PUT', `/api/v1/admin/backups/destinations/${smbID}`)[0].body as { share: Record<string, unknown> }
+    expect(body).toMatchObject({ kind: 'smb', label: 'Office SMB 2', share: { host: 'files', share: 'backups', username: 'svc' } })
+    expect(body.share).not.toHaveProperty('password')
+    expect(body.share).not.toHaveProperty('hasPassword')
+    expect(body).not.toHaveProperty('mount')
+  })
+
+  it('explains how to install the share helper when it is missing', async () => {
+    go('/admin/backups')
+    mockServer(adminRoutes())
+    render(<App />)
+    await screen.findByRole('heading', { name: 'System backups' })
+    fireEvent.change(await screen.findByLabelText('Type'), { target: { value: 'nfs_share' } })
+    expect(await screen.findByText(/share helper is not installed/i)).toBeInTheDocument()
+    expect(screen.getByLabelText('Export path')).toBeInTheDocument()
+  })
+
   it('saves provider settings without echoing secrets and sends explicit test messages', async () => {
     go('/admin/notifications')
     const api = mockServer(adminRoutes())

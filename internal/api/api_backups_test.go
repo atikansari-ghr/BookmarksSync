@@ -184,3 +184,67 @@ func TestAdminBackupRoutesRequireAdminAndManageScheduleAndDestinations(t *testin
 		t.Fatalf("destination delete audit event missing: %d %s", activity.Code, activity.Body.String())
 	}
 }
+
+func (b backupTestAdapter) ShareStatus(ctx context.Context, id string) (api.BackupShareStatus, error) {
+	return b.shareResult(b.manager.ShareStatus(ctx, id))
+}
+func (b backupTestAdapter) MountShare(ctx context.Context, id string) (api.BackupShareStatus, error) {
+	return b.shareResult(b.manager.MountShare(ctx, id))
+}
+func (b backupTestAdapter) UnmountShare(ctx context.Context, id string) (api.BackupShareStatus, error) {
+	return b.shareResult(b.manager.UnmountShare(ctx, id))
+}
+func (b backupTestAdapter) shareResult(status backup.ShareStatus, err error) (api.BackupShareStatus, error) {
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		err = api.ErrBackupDestinationNotFound
+	case errors.Is(err, backup.ErrInvalidDestination):
+		err = api.ErrBackupNotShare
+	case errors.Is(err, backup.ErrShareHelperUnavailable):
+		err = api.ErrBackupShareHelperMissing
+	}
+	return api.BackupShareStatus{State: string(status.State), Error: status.Error}, err
+}
+
+func TestAdminBackupShareMountRoutes(t *testing.T) {
+	e := newTEnv(t)
+	ctx := context.Background()
+	nfs, err := e.backupManager.SaveDestination(ctx, backup.Destination{Label: "NAS", Kind: backup.DestinationNFSShare, Enabled: true,
+		Share: &backup.ShareSettings{Host: "nas.example.lan", Export: "/volume1/backups"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "local")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	local, err := e.backupManager.SaveDestination(ctx, backup.Destination{Label: "Disk", Kind: backup.DestinationLocal, Reference: dir, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mountPath := "/api/v1/admin/backups/destinations/" + nfs.ID + "/mount"
+	if rec := e.do("POST", mountPath, nil); rec.Code != 401 {
+		t.Fatalf("anonymous mount status=%d", rec.Code)
+	}
+	alice := e.login(e.alice)
+	if rec := e.do("POST", mountPath, nil, alice.mods()...); rec.Code != 403 {
+		t.Fatalf("non-admin mount status=%d", rec.Code)
+	}
+	root := e.login(e.root)
+	if rec := e.do("POST", mountPath, nil, root.mods()...); rec.Code != 503 || !strings.Contains(rec.Body.String(), "share_helper_missing") {
+		t.Fatalf("mount without helper status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if rec := e.do("GET", mountPath, nil, root.mods()...); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"unavailable"`) {
+		t.Fatalf("mount status without helper status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if rec := e.do("POST", "/api/v1/admin/backups/destinations/"+local.ID+"/unmount", nil, root.mods()...); rec.Code != 400 || !strings.Contains(rec.Body.String(), "not_a_share") {
+		t.Fatalf("unmount of local destination status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if rec := e.do("POST", "/api/v1/admin/backups/destinations/fedcba9876543210/mount", nil, root.mods()...); rec.Code != 404 {
+		t.Fatalf("mount of missing destination status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	snap := e.do("GET", "/api/v1/admin/backups", nil, root.mods()...)
+	if snap.Code != 200 || !strings.Contains(snap.Body.String(), `"shareHelper":false`) || !strings.Contains(snap.Body.String(), `"nfsOptions"`) {
+		t.Fatalf("snapshot status=%d body=%s", snap.Code, snap.Body.String())
+	}
+}

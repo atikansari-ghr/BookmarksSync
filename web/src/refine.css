@@ -248,3 +248,7 @@
 }
 .nowrap { white-space: nowrap; }
 .profile-actions { max-width: 260px; }
+.share-options { border: 1px solid var(--control-border); border-radius: 10px; padding: 10px 14px; margin: 0; }
+.share-options legend { padding: 0 6px; font-weight: 650; }
+.share-options .row { gap: 6px 18px; }
+.admin-activity li > span:first-child { overflow-wrap: anywhere; min-width: 0; }

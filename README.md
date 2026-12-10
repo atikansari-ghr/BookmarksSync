@@ -117,8 +117,9 @@ line again for **update**, **backup**, **status**, **repair**, **logs** and **un
 - One static Go binary with embedded SQLite (WAL, `synchronous=FULL`) and the React UI built in.
 - Docker container that runs as a non-root user with a read-only root filesystem and all
   capabilities dropped.
-- **Backups**: compressed full-system archives with weekly and monthly schedules, local, NFS or
-  rclone destinations, retention, optional per-destination encryption and verification.
+- **Backups**: compressed full-system archives with weekly and monthly schedules, local folder,
+  SMB / Windows share, NFS share (mounted from the web interface through an optional host helper)
+  or rclone destinations, retention, optional per-destination encryption and verification.
 - **One-command install on a Debian LXC** with checksum- and provenance-verified builds, or a
   step-by-step **Docker** install. Every update first makes a verified backup, and a failed start
   brings the previous version and its data back by itself.

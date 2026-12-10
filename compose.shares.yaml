@@ -1,0 +1,18 @@
+# Opt in only after the host share helper is installed:
+#   sudo bash scripts/share-helper/setup.sh --image <your BookmarksSync image>
+# Lets administrators mount NFS exports for backups from the web interface.
+# SMB shares do not need this file.
+services:
+  bookmarksync:
+    environment:
+      BOOKMARKSYNC_SHARE_HELPER_DIR: /var/lib/bookmarksync-shares
+      BOOKMARKSYNC_SHARE_MOUNT_ROOT: /srv/bookmarksync-shares
+    volumes:
+      - type: bind
+        source: /var/lib/bookmarksync-shares
+        target: /var/lib/bookmarksync-shares
+      - type: bind
+        source: /srv/bookmarksync-shares
+        target: /srv/bookmarksync-shares
+        bind:
+          propagation: rslave

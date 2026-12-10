@@ -32,6 +32,7 @@ import (
 	"github.com/atikansari-ghr/BookmarksSync/internal/notifications"
 	"github.com/atikansari-ghr/BookmarksSync/internal/security"
 	"github.com/atikansari-ghr/BookmarksSync/internal/server"
+	"github.com/atikansari-ghr/BookmarksSync/internal/sharehelper"
 	"github.com/atikansari-ghr/BookmarksSync/internal/siteicons"
 	"github.com/atikansari-ghr/BookmarksSync/internal/updates"
 	"github.com/atikansari-ghr/BookmarksSync/internal/version"
@@ -43,6 +44,7 @@ const usage = `usage:
   bookmarksync --help
   bookmarksync serve [--listen host:port] [--data-dir dir] [--public-url URL]
   bookmarksync healthcheck [--url http://127.0.0.1:8080/readyz]
+  bookmarksync share-helper [--queue dir] [--mount-root dir] [--check]   (root host helper for NFS shares)
   bookmarksync backup create --data-dir dir --output archive.zip
   bookmarksync backup verify --file archive.zip
   bookmarksync backup restore --file archive.zip --target-dir new-data-dir
@@ -133,6 +135,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return backupCommand(ctx, args[1:], stdout, stderr)
 	case "healthcheck":
 		return healthcheckCommand(ctx, args[1:], stderr)
+	case "share-helper":
+		return shareHelperCommand(ctx, args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "bookmarksync: unknown command %q\n%s", args[0], usage)
 		return 2
@@ -182,7 +186,15 @@ func serve(ctx context.Context, args []string, stderr io.Writer, getenv func(str
 	defer cancelBackups()
 	assetMu := &sync.Mutex{}
 	rclone := backup.RcloneDriver{BinaryPath: getenv("BOOKMARKSYNC_RCLONE_BINARY"), ConfigPath: getenv("BOOKMARKSYNC_RCLONE_CONFIG")}
+	// SMB passwords are sealed with the instance key, which is loaded later;
+	// the sealer starts empty and is filled in before the API serves requests.
+	shareSealer := &deferredSealer{}
+	var shareMounter backup.ShareMounter
+	if client := sharehelper.NewClient(getenv("BOOKMARKSYNC_SHARE_HELPER_DIR"), getenv("BOOKMARKSYNC_SHARE_MOUNT_ROOT")); client != nil {
+		shareMounter = client
+	}
 	backupManager, err := backup.NewManager(backup.ManagerOptions{DB: db, DataDir: cfg.DataDir, Build: version.Current(), SnapshotLock: assetMu,
+		Sealer: shareSealer, Shares: shareMounter,
 		OnRunComplete: func(trigger backup.Trigger, runErr error) {
 			category, title, summary := notifications.AlertBackupSuccess, "Backup completed", fmt.Sprintf("A %s backup run completed successfully.", trigger)
 			if runErr != nil {
@@ -201,6 +213,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, getenv func(str
 		},
 		Context: backupCtx, Drivers: map[backup.DestinationKind]backup.DestinationDriver{
 			backup.DestinationLocal: backup.FilesystemDriver{}, backup.DestinationNFS: backup.FilesystemDriver{}, backup.DestinationRclone: rclone,
+			backup.DestinationSMB: backup.SMBDriver{Rclone: rclone, Sealer: shareSealer}, backup.DestinationNFSShare: backup.NFSShareDriver{Mounter: shareMounter},
 		}})
 	if err != nil {
 		return err
@@ -228,6 +241,9 @@ func serve(ctx context.Context, args []string, stderr io.Writer, getenv func(str
 		}
 		instanceKey = key
 		idOpts = append(idOpts, identity.WithInstanceKey(key))
+		if box, err := identity.NewSecretBox(key); err == nil {
+			shareSealer.set(box)
+		}
 		if rp, err := identity.NewRelyingParty(cfg.PublicOrigin); err != nil {
 			log.Warn("passkeys disabled", "reason", err.Error())
 		} else {
