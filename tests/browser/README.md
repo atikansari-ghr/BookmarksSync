@@ -46,6 +46,10 @@ python3 -I scripts/optimize_screenshots.py   # palette-compress, strip metadata 
 python3 -I scripts/privacy_check.py
 ```
 
+`node readme-screenshots.mjs` uses the same seed (shared in `lib/demo-seed.mjs`, plus shortcuts, a
+backup and two failed sign-ins) and writes the README pictures to `docs/images/readme/` at device
+scale 2. Optimize them with `python3 -I scripts/optimize_screenshots.py docs/images/readme`.
+
 Look at every image before committing. Commit code first, so the manifest names a clean build.
 
 Environment overrides use `$env:NAME = "value"` in PowerShell (e.g.
