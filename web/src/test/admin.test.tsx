@@ -287,7 +287,7 @@ describe('admin workspace', () => {
     const routes = adminRoutes()
     const nfsID = 'fedcba9876543210fedcba9876543210'
     const smbID = '00112233445566778899aabbccddeeff'
-    routes['GET /api/v1/admin/backups'] = { status: 200, body: { schedule: (routes['GET /api/v1/admin/backups'].body as { schedule: unknown }).schedule, runs: [], running: false, shareHelper: true, nfsOptions: ['hard', 'soft', 'nolock'],
+    routes['GET /api/v1/admin/backups'] = { status: 200, body: { schedule: { weeklyEnabled: false, monthlyEnabled: false, timezone: 'Asia/Riyadh', weeklyDay: 0, weeklyHour: 3, weeklyMinute: 0, monthlyDay: 1, monthlyHour: 4, monthlyMinute: 0, weeklyRetention: 8, monthlyRetention: 12 }, runs: [], running: false, shareHelper: true, nfsOptions: ['hard', 'soft', 'nolock'],
       destinations: [
         { id: nfsID, label: 'Synology NFS', kind: 'nfs_share', reference: 'nas:/volume1/bms', enabled: true, encrypted: false, share: { host: 'nas', export: '/volume1/bms' }, mount: { state: 'unmounted' } },
         { id: smbID, label: 'Office SMB', kind: 'smb', reference: '//files/backups', enabled: true, encrypted: false, share: { host: 'files', share: 'backups', username: 'svc', hasPassword: true } },
