@@ -20,6 +20,50 @@ func (a *API) serveBackups(w http.ResponseWriter, r *http.Request) bool {
 	}
 	p := r.URL.Path
 	switch {
+	case strings.HasPrefix(p, "/api/v1/admin/backups/destinations/") && (strings.HasSuffix(p, "/mount") || strings.HasSuffix(p, "/unmount")) && p != "/api/v1/admin/backups/destinations/test":
+		id := r.PathValue("id")
+		if !validBackupDestinationID(id) {
+			server.WriteError(w, http.StatusBadRequest, "invalid_destination", "backup destination id is invalid")
+			return true
+		}
+		var status BackupShareStatus
+		var err error
+		event := ""
+		switch {
+		case strings.HasSuffix(p, "/mount") && r.Method == http.MethodGet:
+			status, err = a.backups.ShareStatus(r.Context(), id)
+		case strings.HasSuffix(p, "/mount") && r.Method == http.MethodPost:
+			ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+			defer cancel()
+			status, err = a.backups.MountShare(ctx, id)
+			event = "backup_share_mounted"
+		case strings.HasSuffix(p, "/unmount") && r.Method == http.MethodPost:
+			ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+			defer cancel()
+			status, err = a.backups.UnmountShare(ctx, id)
+			event = "backup_share_unmounted"
+		default:
+			server.WriteError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
+			return true
+		}
+		switch {
+		case errors.Is(err, ErrBackupDestinationNotFound):
+			server.WriteError(w, http.StatusNotFound, "destination_not_found", "backup destination was not found")
+		case errors.Is(err, ErrBackupNotShare):
+			server.WriteError(w, http.StatusBadRequest, "not_a_share", "only NFS share destinations are mounted by the host helper")
+		case errors.Is(err, ErrBackupShareHelperMissing):
+			server.WriteError(w, http.StatusServiceUnavailable, "share_helper_missing", "the NFS share helper is not installed on this host")
+		case errors.Is(err, ErrBackupAlreadyRunning):
+			server.WriteError(w, http.StatusConflict, "backup_running", "a backup is running; try again when it finishes")
+		case err != nil:
+			server.WriteError(w, http.StatusInternalServerError, "share_request_failed", "the share request could not be completed")
+		default:
+			if event != "" {
+				a.recordAdminActivity(r, event, "backup_destination", 0)
+			}
+			writeJSON(w, http.StatusOK, status)
+		}
+		return true
 	case strings.HasPrefix(p, "/api/v1/admin/backups/destinations/") && strings.HasSuffix(p, "/recovery-key") && r.Method == http.MethodGet:
 		id := r.PathValue("id")
 		if !validBackupDestinationID(id) {
@@ -122,6 +166,10 @@ func (a *API) serveBackups(w http.ResponseWriter, r *http.Request) bool {
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
 		if err := a.backups.TestDestination(ctx, in); err != nil {
+			if errors.Is(err, ErrBackupShareHelperMissing) {
+				server.WriteError(w, http.StatusBadRequest, "share_helper_missing", "the NFS share helper is not installed on this host")
+				return true
+			}
 			server.WriteError(w, http.StatusBadRequest, "destination_test_failed", "backup destination test failed")
 		} else {
 			writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})

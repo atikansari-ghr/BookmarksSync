@@ -20,6 +20,10 @@ const (
 	DestinationLocal  DestinationKind = "local"
 	DestinationNFS    DestinationKind = "nfs"
 	DestinationRclone DestinationKind = "rclone"
+	// DestinationSMB is an SMB/CIFS share reached directly by rclone.
+	DestinationSMB DestinationKind = "smb"
+	// DestinationNFSShare is an NFS export mounted on the host by the share helper.
+	DestinationNFSShare DestinationKind = "nfs_share"
 )
 
 type Trigger string
@@ -67,6 +71,31 @@ type Destination struct {
 	Enabled              bool            `json:"enabled"`
 	Encrypted            bool            `json:"encrypted"`
 	RecoveryKeyAvailable bool            `json:"hasRecoveryKey,omitempty"`
+	Share                *ShareSettings  `json:"share,omitempty"`
+
+	// sealedSecret is the stored, sealed share password. create marks a new
+	// destination whose id was chosen before insertion (so its secret can be
+	// bound to it); keepSecret keeps the stored password on update.
+	sealedSecret []byte
+	create       bool
+	keepSecret   bool
+}
+
+// IsShare reports whether the destination is configured with share settings.
+func (d Destination) IsShare() bool { return d.Kind == DestinationSMB || d.Kind == DestinationNFSShare }
+
+// Public returns the destination as it may be shown to administrators.
+func (d Destination) Public() Destination {
+	out := d
+	out.sealedSecret, out.create, out.keepSecret = nil, false, false
+	if d.Share != nil {
+		share := *d.Share
+		share.Password = ""
+		share.HasPassword = d.Share.HasPassword || len(d.sealedSecret) > 0
+		share.Options = append([]string(nil), d.Share.Options...)
+		out.Share = &share
+	}
+	return out
 }
 
 type Run struct {
@@ -145,6 +174,20 @@ func validateSchedule(v Schedule) error {
 
 func (s *Store) SaveDestination(ctx context.Context, value Destination) (Destination, error) {
 	value.Label = strings.TrimSpace(value.Label)
+	if value.IsShare() {
+		share, ref, err := normalizeShare(value.Kind, value.Share)
+		if err != nil {
+			return Destination{}, fmt.Errorf("%w: %v", ErrInvalidDestination, err)
+		}
+		share.Password = ""
+		value.Share, value.Reference = &share, ref
+	} else {
+		value.Share, value.sealedSecret, value.keepSecret = nil, nil, false
+	}
+	settings, err := encodeShareSettings(value.Share)
+	if err != nil {
+		return Destination{}, err
+	}
 	if err := validateDestination(value); err != nil {
 		return Destination{}, fmt.Errorf("%w: %v", ErrInvalidDestination, err)
 	}
@@ -155,7 +198,7 @@ func (s *Store) SaveDestination(ctx context.Context, value Destination) (Destina
 	}
 	defer tx.Rollback()
 	var oldKind, oldReference string
-	if value.ID != "" {
+	if value.ID != "" && !value.create {
 		if err := tx.QueryRowContext(ctx, `SELECT kind,reference FROM backup_destinations WHERE id=?`, value.ID).Scan(&oldKind, &oldReference); err != nil {
 			return Destination{}, err
 		}
@@ -167,20 +210,23 @@ func (s *Store) SaveDestination(ctx context.Context, value Destination) (Destina
 	if duplicate != 0 {
 		return Destination{}, ErrDestinationConflict
 	}
-	if value.ID == "" {
-		id, err := randomHex(16)
-		if err != nil {
-			return Destination{}, err
+	if value.ID == "" || value.create {
+		if value.ID == "" {
+			id, err := randomHex(16)
+			if err != nil {
+				return Destination{}, err
+			}
+			value.ID = id
 		}
-		value.ID = id
-		_, err = tx.ExecContext(ctx, `INSERT INTO backup_destinations(id,label,kind,reference,enabled,encrypted,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)`,
-			value.ID, value.Label, string(value.Kind), value.Reference, boolInt(value.Enabled), boolInt(value.Encrypted), now, now)
+		_, err = tx.ExecContext(ctx, `INSERT INTO backup_destinations(id,label,kind,reference,enabled,encrypted,share_settings,share_secret,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+			value.ID, value.Label, string(value.Kind), value.Reference, boolInt(value.Enabled), boolInt(value.Encrypted), settings, value.sealedSecret, now, now)
 		if err != nil {
 			return Destination{}, err
 		}
 		if err := tx.Commit(); err != nil {
 			return Destination{}, err
 		}
+		value.create, value.keepSecret = false, false
 		return value, nil
 	}
 	if oldKind != string(value.Kind) || oldReference != value.Reference {
@@ -192,11 +238,18 @@ func (s *Store) SaveDestination(ctx context.Context, value Destination) (Destina
 			return Destination{}, ErrDestinationConflict
 		}
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE backup_destinations SET label=?,kind=?,reference=?,enabled=?,encrypted=?,updated_at=? WHERE id=?`,
-		value.Label, string(value.Kind), value.Reference, boolInt(value.Enabled), boolInt(value.Encrypted), now, value.ID)
+	keep := value.keepSecret && oldKind == string(value.Kind)
+	result, err := tx.ExecContext(ctx, `UPDATE backup_destinations SET label=?,kind=?,reference=?,enabled=?,encrypted=?,share_settings=?,share_secret=CASE WHEN ? THEN share_secret ELSE ? END,updated_at=? WHERE id=?`,
+		value.Label, string(value.Kind), value.Reference, boolInt(value.Enabled), boolInt(value.Encrypted), settings, boolInt(keep), value.sealedSecret, now, value.ID)
 	if err != nil {
 		return Destination{}, err
 	}
+	if keep {
+		if err := tx.QueryRowContext(ctx, `SELECT share_secret FROM backup_destinations WHERE id=?`, value.ID).Scan(&value.sealedSecret); err != nil {
+			return Destination{}, err
+		}
+	}
+	value.keepSecret = false
 	count, err := result.RowsAffected()
 	if err != nil {
 		return Destination{}, err
@@ -211,6 +264,9 @@ func (s *Store) SaveDestination(ctx context.Context, value Destination) (Destina
 }
 
 func validateDestination(v Destination) error {
+	if !v.IsShare() && v.Share != nil {
+		return errors.New("only share destinations have share settings")
+	}
 	if v.Label == "" || len([]rune(v.Label)) > 80 || strings.IndexFunc(v.Label, unicode.IsControl) >= 0 || len(v.Reference) == 0 || len(v.Reference) > 1024 || strings.IndexByte(v.Reference, 0) >= 0 {
 		return errors.New("backup destination label or reference is invalid")
 	}
@@ -222,6 +278,14 @@ func validateDestination(v Destination) error {
 	case DestinationRclone:
 		if err := validateRcloneReference(v.Reference); err != nil {
 			return err
+		}
+	case DestinationSMB, DestinationNFSShare:
+		_, ref, err := normalizeShare(v.Kind, v.Share)
+		if err != nil {
+			return err
+		}
+		if ref != v.Reference {
+			return errors.New("share destination reference does not match its settings")
 		}
 	default:
 		return errors.New("unknown backup destination type")
@@ -251,7 +315,7 @@ var (
 )
 
 func (s *Store) ListDestinations(ctx context.Context) ([]Destination, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,label,kind,reference,enabled,encrypted FROM backup_destinations ORDER BY label,id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id,label,kind,reference,enabled,encrypted,share_settings,share_secret FROM backup_destinations ORDER BY label,id`)
 	if err != nil {
 		return nil, err
 	}
@@ -260,7 +324,11 @@ func (s *Store) ListDestinations(ctx context.Context) ([]Destination, error) {
 	for rows.Next() {
 		var d Destination
 		var enabled, encrypted int
-		if err := rows.Scan(&d.ID, &d.Label, &d.Kind, &d.Reference, &enabled, &encrypted); err != nil {
+		var settings string
+		if err := rows.Scan(&d.ID, &d.Label, &d.Kind, &d.Reference, &enabled, &encrypted, &settings, &d.sealedSecret); err != nil {
+			return nil, err
+		}
+		if d.Share, err = decodeShareSettings(settings); err != nil {
 			return nil, err
 		}
 		d.Enabled = enabled != 0

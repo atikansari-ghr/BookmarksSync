@@ -1394,11 +1394,36 @@ components:
       properties:
         id: {type: string, pattern: '^[0-9a-f]{16,64}$'}
         label: {type: string, maxLength: 80}
-        kind: {type: string, enum: [local, nfs, rclone]}
-        reference: {type: string, maxLength: 1024, description: Host path or configured rclone remote path; credentials stay on the host.}
+        kind: {type: string, enum: [local, nfs, rclone, smb, nfs_share], description: "smb reaches an SMB/CIFS share directly through the bundled rclone; nfs_share is an NFS export mounted on the host by the optional share helper."}
+        reference: {type: string, maxLength: 1024, description: "Host path or configured rclone remote path; credentials stay on the host. For smb and nfs_share the server derives it from share (//host/share/folder or host:/export/folder) and ignores the value sent."}
         enabled: {type: boolean}
         encrypted: {type: boolean, default: false, description: Encrypt archive files stored at this destination with a destination-specific recovery key.}
         hasRecoveryKey: {type: boolean, readOnly: true, description: A recovery key is stored separately from system backup archives.}
+        share: {$ref: '#/components/schemas/BackupShare'}
+        mount: {allOf: [{$ref: '#/components/schemas/BackupShareStatus'}], readOnly: true}
+    BackupShare:
+      type: object
+      required: [host]
+      description: Share settings for smb and nfs_share destinations. No field other than password is secret.
+      properties:
+        host: {type: string, maxLength: 253, description: Host name or IP address of the file server.}
+        port: {type: integer, minimum: 0, maximum: 65535, description: 0 uses the default (445 for SMB, 2049 for NFS).}
+        share: {type: string, maxLength: 80, description: SMB share name.}
+        export: {type: string, maxLength: 512, description: Absolute NFS export path.}
+        folder: {type: string, maxLength: 512, description: Optional relative folder inside the share; created when missing.}
+        username: {type: string, maxLength: 104, description: SMB user name.}
+        domain: {type: string, maxLength: 64, description: Optional SMB domain or workgroup.}
+        password: {type: string, maxLength: 256, writeOnly: true, description: "SMB password. Sealed with the instance key; never returned or logged. Leave empty when editing to keep the stored password."}
+        hasPassword: {type: boolean, readOnly: true}
+        nfsVersion: {type: string, enum: ["", "3", "4", "4.1", "4.2"]}
+        options: {type: array, maxItems: 16, items: {type: string}, description: Extra NFS mount options from snapshot.nfsOptions. The helper always adds nosuid, nodev and noexec, and mounts soft unless hard is chosen.}
+    BackupShareStatus:
+      type: object
+      required: [state]
+      properties:
+        state: {type: string, enum: [mounted, unmounted, pending, failed, not_visible, unavailable]}
+        error: {type: string, description: "Fixed code such as access_denied, export_not_found, server_unreachable, mount_not_permitted, version_unsupported, nfs_client_missing, mount_timeout, share_busy, mount_not_visible or helper_no_answer. Never command output."}
+        updatedAt: {type: string, format: date-time}
     BackupRun:
       type: object
       required: [id, batchId, trigger, destinationId, destinationLabel, archiveName, state, sizeBytes, startedAt]
@@ -1422,6 +1447,8 @@ components:
         destinations: {type: array, items: {$ref: '#/components/schemas/BackupDestination'}}
         runs: {type: array, items: {$ref: '#/components/schemas/BackupRun'}}
         running: {type: boolean}
+        shareHelper: {type: boolean, description: The host NFS share helper is installed and reachable.}
+        nfsOptions: {type: array, items: {type: string}, description: NFS mount options an administrator may add.}
     NotificationAdminSettings:
       type: object
       required: [smtp, telegram, adminAlerts, deliveryFailures, userDeliveryFailures]
@@ -1848,6 +1875,11 @@ paths:
     delete: {operationId: adminDeleteBackupDestination, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, parameters: [{name: id, in: path, required: true, schema: {type: string, pattern: '^[0-9a-f]{16,64}$'}}], responses: {"204": {description: Destination deleted.}, default: {$ref: '#/components/responses/Error'}}, summary: Delete Backup Destination}
   /admin/backups/destinations/{id}/recovery-key:
     get: {operationId: adminExportBackupRecoveryKey, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, parameters: [{name: id, in: path, required: true, schema: {type: string, pattern: '^[0-9a-f]{16,64}$'}}], responses: {"200": {content: {application/json: {schema: {type: object, required: [recoveryKey], properties: {recoveryKey: {type: string, pattern: '^[0-9a-f]{64}$'}}}}}, description: Recovery key for encrypted backups; returned only on explicit request.}, default: {$ref: '#/components/responses/Error'}}, summary: Export Backup Recovery Key}
+  /admin/backups/destinations/{id}/mount:
+    get: {operationId: adminGetBackupShareMount, security: [{sessionCookie: []}], x-admin-required: true, parameters: [{name: id, in: path, required: true, schema: {type: string, pattern: '^[0-9a-f]{16,64}$'}}], responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/BackupShareStatus'}}}, description: Host mount state of an nfs_share destination.}, default: {$ref: '#/components/responses/Error'}}, summary: Get NFS Share Mount State}
+    post: {operationId: adminMountBackupShare, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, parameters: [{name: id, in: path, required: true, schema: {type: string, pattern: '^[0-9a-f]{16,64}$'}}], responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/BackupShareStatus'}}}, description: "Asks the host share helper to mount the export and waits up to 75 seconds for its answer (state pending, error helper_no_answer when it does not answer). 503 share_helper_missing when the helper is not installed."}, default: {$ref: '#/components/responses/Error'}}, summary: Mount NFS Share}
+  /admin/backups/destinations/{id}/unmount:
+    post: {operationId: adminUnmountBackupShare, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, parameters: [{name: id, in: path, required: true, schema: {type: string, pattern: '^[0-9a-f]{16,64}$'}}], responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/BackupShareStatus'}}}, description: "Asks the host share helper to unmount the export; it is no longer remounted at boot. Backups mount it again on demand. 409 backup_running while a backup runs."}, default: {$ref: '#/components/responses/Error'}}, summary: Unmount NFS Share}
   /admin/backups/destinations/test:
     post: {operationId: adminTestBackupDestination, security: [{sessionCookie: []}], x-admin-required: true, x-recent-auth: true, requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/BackupDestination'}}}, required: true}, responses: {"200": {content: {application/json: {schema: {$ref: '#/components/schemas/BackupTestResult'}}}, description: Destination test passed.}, default: {$ref: '#/components/responses/Error'}}, summary: Test Backup Destination}
   /admin/notifications:

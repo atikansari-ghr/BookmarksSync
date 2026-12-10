@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -93,7 +94,7 @@ func TestBackupStorePersistsDestinationAndRejectsUnsafeReferences(t *testing.T) 
 		t.Fatalf("created destination = %#v", created)
 	}
 	items, err := store.ListDestinations(context.Background())
-	if err != nil || len(items) != 1 || items[0] != created {
+	if err != nil || len(items) != 1 || !reflect.DeepEqual(items[0].Public(), created.Public()) {
 		t.Fatalf("ListDestinations = %#v, %v", items, err)
 	}
 	if created.Encrypted || items[0].Encrypted {

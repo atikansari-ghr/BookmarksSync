@@ -195,6 +195,31 @@ type BackupDestination struct {
 	Enabled              bool   `json:"enabled"`
 	Encrypted            bool   `json:"encrypted"`
 	RecoveryKeyAvailable bool   `json:"hasRecoveryKey,omitempty"`
+	// Share holds SMB or NFS share settings for the "smb" and "nfs_share" kinds.
+	// Password is write-only: responses never carry it, only HasPassword.
+	Share *BackupShare `json:"share,omitempty"`
+	// Mount is the host mount state of an "nfs_share" destination.
+	Mount *BackupShareStatus `json:"mount,omitempty"`
+}
+
+type BackupShare struct {
+	Host        string   `json:"host"`
+	Port        int      `json:"port,omitempty"`
+	Share       string   `json:"share,omitempty"`
+	Export      string   `json:"export,omitempty"`
+	Folder      string   `json:"folder,omitempty"`
+	Username    string   `json:"username,omitempty"`
+	Domain      string   `json:"domain,omitempty"`
+	Password    string   `json:"password,omitempty"`
+	HasPassword bool     `json:"hasPassword,omitempty"`
+	NFSVersion  string   `json:"nfsVersion,omitempty"`
+	Options     []string `json:"options,omitempty"`
+}
+
+type BackupShareStatus struct {
+	State     string     `json:"state"`
+	Error     string     `json:"error,omitempty"`
+	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
 }
 
 type BackupRun struct {
@@ -216,6 +241,9 @@ type BackupSnapshot struct {
 	Destinations []BackupDestination `json:"destinations"`
 	Runs         []BackupRun         `json:"runs"`
 	Running      bool                `json:"running"`
+	// ShareHelper reports whether the host NFS share helper is installed.
+	ShareHelper bool     `json:"shareHelper"`
+	NFSOptions  []string `json:"nfsOptions"`
 }
 
 var (
@@ -225,6 +253,8 @@ var (
 	ErrBackupInvalidSchedule     = errors.New("backup schedule is invalid")
 	ErrBackupInvalidDestination  = errors.New("backup destination is invalid")
 	ErrBackupDestinationConflict = errors.New("backup destination conflicts")
+	ErrBackupShareHelperMissing  = errors.New("backup share helper is not installed")
+	ErrBackupNotShare            = errors.New("backup destination is not a mountable share")
 )
 
 type BackupOperations interface {
@@ -235,6 +265,9 @@ type BackupOperations interface {
 	ExportDestinationRecoveryKey(context.Context, string) (string, error)
 	TestDestination(context.Context, BackupDestination) error
 	StartManual() (string, error)
+	ShareStatus(context.Context, string) (BackupShareStatus, error)
+	MountShare(context.Context, string) (BackupShareStatus, error)
+	UnmountShare(context.Context, string) (BackupShareStatus, error)
 }
 
 type Options struct {
@@ -407,6 +440,9 @@ var routePolicies = []RouteInfo{
 	{Method: "GET", Path: "/api/v1/admin/backups/destinations/{id}/recovery-key", Admin: true, Recent: true},
 	{Method: "DELETE", Path: "/api/v1/admin/backups/destinations/{id}", Admin: true, Recent: true},
 	{Method: "POST", Path: "/api/v1/admin/backups/destinations/test", Admin: true, Recent: true},
+	{Method: "GET", Path: "/api/v1/admin/backups/destinations/{id}/mount", Admin: true},
+	{Method: "POST", Path: "/api/v1/admin/backups/destinations/{id}/mount", Admin: true, Recent: true},
+	{Method: "POST", Path: "/api/v1/admin/backups/destinations/{id}/unmount", Admin: true, Recent: true},
 	{Method: "POST", Path: "/api/v1/admin/backups/run", Admin: true, Recent: true},
 	{Method: "GET", Path: "/api/v1/admin/site-icons", Admin: true},
 	{Method: "PATCH", Path: "/api/v1/admin/site-icons", Admin: true, Recent: true},

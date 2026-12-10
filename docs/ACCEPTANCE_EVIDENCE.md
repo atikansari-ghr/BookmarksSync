@@ -336,3 +336,17 @@ Search and tag lookups were not changed; they were already within budget at this
 | Overlay placement | Flip and shift inside the viewport, resize and scroll tracking, fixed z-index scale; checked at 1280×800 and 390×844 | Screenshots | PASS |
 | Full keyboard and screen-reader audit | Not performed | — | NOT RUN |
 | Live deployment | See [IMPLEMENTATION_REVIEW.md](../IMPLEMENTATION_REVIEW.md) section 9 | Live | See there |
+
+## 8. SMB and NFS shares from the web interface (2026-12-10)
+
+Backup destinations can be SMB / Windows shares (reached directly by the bundled rclone SMB client) and NFS shares mounted from the destination list through an optional root host helper (`scripts/share-helper/setup.sh`, `bookmarksync share-helper`). Migration `0025_backup_share_destinations` (schema 25) adds the two kinds, the share settings and the sealed SMB password.
+
+| Area | Evidence | Kind | Status |
+| --- | --- | --- | --- |
+| SMB: real share | Disposable server, rclone v1.76.0 built from its release source, Samba on loopback: wrong password refused, test passed, encrypted manual backup written into the share folder | Local real run | PASS |
+| SMB: password secrecy | Sealed with the instance key and bound to the destination id; absent from snapshot JSON, server log and database files; passed only in the child environment in rclone's obscured form (`share_test.go`) | Go tests, real run | PASS |
+| NFS helper: requests and safety | Strict request parsing, allowlisted options, fixed mount points, symlink and unknown-file rejection, boot remount, fixed error codes only (`sharehelper_test.go`) | Go tests | PASS |
+| NFS helper: real mount(8) | Real `mount.nfs` failures classified (unresolvable server, no NFS kernel support); this sandbox has no NFS kernel module, so no successful mount was made | Local real run | PARTIAL |
+| NFS: real NAS, Docker propagation, Proxmox LXC | Not available in the build environment | — | NOT RUN |
+| API and OpenAPI | Mount, unmount and status routes are admin-only (recent sign-in for changes); 503 without the helper (`TestAdminBackupShareMountRoutes`, OpenAPI parity tests) | Go HTTP tests | PASS |
+| UI | `AdminBackups.tsx`; `admin.test.tsx` (write-only password, mount button, helper-missing notice) | Vitest, screenshots | PASS |

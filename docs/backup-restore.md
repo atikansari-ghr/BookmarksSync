@@ -18,10 +18,12 @@ The server's scheduled and admin-triggered jobs take a consistent SQLite online 
 
 Open **Administration → System backups** to set the timezone, weekly/monthly times, retention counts, and destinations. Schedules are disabled until enabled. Default times are Sunday at 03:00 and day 1 at 04:00 in `Asia/Riyadh`; missed times are skipped after downtime, with no startup catch-up. Retention is counted separately for weekly and monthly runs and applies only after a verified successful run. Manual runs do not trigger scheduled retention.
 
-Destinations are host-managed references; the web interface never stores provider credentials:
+Destinations are host-managed references, or network shares entered in the web interface:
 
 - **Local folder:** an existing absolute directory writable by the service account.
 - **NFS mount:** an existing directory on an active NFS mount. The Linux server checks the mount type before writing, preventing writes into an unmounted host directory.
+- **SMB / Windows share:** server, share, optional folder, user name, optional domain and password, entered in the admin interface. The bundled rclone SMB client (SMB 2/3) connects directly; nothing is mounted on the host. The remote is defined only in the child process environment, with the password in rclone's obscured form, never on the command line. The password is sealed with the instance key (AES-256-GCM, bound to the destination id) and is never returned, logged or stored in plain text; full backups therefore need `instance.key` to keep it usable. A Debian native install needs rclone **v1.76.0** on the host (`BOOKMARKSYNC_RCLONE_BINARY`); Docker images include it.
+- **NFS share (mounted from here):** server, export, optional folder, NFS version and allowlisted mount options. The optional root host helper (`scripts/share-helper/setup.sh`) mounts it at `/srv/bookmarksync-shares/<destination id>`; administrators mount and unmount from the destination list, backups mount on demand, and mounted shares are mounted again at boot. See [NFS share helper](#nfs-share-helper).
 - **rclone remote:** install rclone **v1.76.0** and configure a remote in a host-owned config file. Set `BOOKMARKSYNC_RCLONE_BINARY` to the executable path if it is not on `PATH`, and `BOOKMARKSYNC_RCLONE_CONFIG` to the config file path. Then enter a remote reference such as `nas:bookmarks` in the admin interface. The server rejects unsupported rclone versions and verifies transfers by downloading and comparing bytes before accepting the final archive.
 
 On Debian, configure the host-owned remote as the same OS account that runs BookmarksSync. For example:
@@ -40,6 +42,24 @@ BOOKMARKSYNC_RCLONE_CONFIG=/etc/bookmarksync/rclone.conf
 ```
 
 For Docker, configure the persistent rclone volume described in [distribution.md](distribution.md). Create remotes with `rclone config`; provider-specific setup is documented for [Google Drive](https://rclone.org/drive/), [OneDrive](https://rclone.org/onedrive/), and [SMB](https://rclone.org/smb/). A mounted NAS can instead use a local folder or the NFS destination type.
+
+### NFS share helper
+
+The service never runs as root. To let administrators mount NFS exports from the web interface, install the helper once on the host:
+
+```sh
+sudo apt-get install nfs-common
+# Docker: copies the helper from the image, then recreate the app with compose.shares.yaml
+sudo bash scripts/share-helper/setup.sh --image bookmarksync:local
+docker compose -f compose.yaml -f compose.shares.yaml up -d --force-recreate bookmarksync
+# Debian native service: adds two variables to /etc/bookmarksync/bookmarksync.env
+sudo bash scripts/share-helper/setup.sh --native
+sudo systemctl restart bookmarksync
+```
+
+How it works: the service writes a small JSON request (no secrets) into `/var/lib/bookmarksync-shares/inbox`, the only directory it can write. The root `bookmarksync-shares.path` unit starts `bookmarksync share-helper`, which validates the request again (host name or IP, absolute export without `..`, allowlisted options only), runs `mount -t nfs` on the fixed mount point with `nosuid,nodev,noexec` (soft, `timeo=150,retrans=3` unless chosen otherwise) and writes a status file with a fixed error code, never command output. `compose.shares.yaml` binds the mount root with `rslave` propagation, and the helper makes the mount root a shared mount, so shares mounted later are visible in the container. The status **Mounted on host, not visible to the app** means the container was started without that file, or before the helper was installed.
+
+An unprivileged Proxmox LXC cannot mount NFS at all (the kernel refuses with "Operation not permitted" or "No such device"); enable NFS mounts for the container on the Proxmox host or use an SMB destination. Remove the helper with `sudo bash scripts/share-helper/setup.sh --uninstall`.
 
 Use **Test destination** before enabling a target. It creates a random temporary probe, verifies it, and removes it. Each successful archive has a generated name beginning `bookmarksync-`; retention deletes only archive names recorded by this server. Removing a destination stops future runs but leaves its existing files untouched. Backups contain authentication settings and must be protected as secrets.
 
